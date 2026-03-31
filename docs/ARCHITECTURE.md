@@ -107,6 +107,7 @@ Performance monitoring is optional and prints summarized metrics to the browser 
 | `render.trail.points.nonConsecutiveNearOverlapEstimate` | Gauge | Approximate non-consecutive near-overlap count in trails; useful for spotting overlap-heavy paths. |
 | `render.trail.points.renderable` | Gauge | Renderable trail point count before dedupe; useful for trail rendering workload size. |
 | `sim.camera` | Duration | Camera policy/update computation time; useful for camera overhead tracking. |
+| `sim.refreshRateHz.detected` | Gauge | One-time detected display refresh rate used for frame-quantum derivation in manual stepping/history cadence. |
 | `sim.step` | Duration | Simulation stepping computation time; primary physics/update cost metric. |
 | `sim.stepsAdvanced` | Gauge | Number of simulation steps advanced in frame; useful for backlog and rate behavior. |
 | `sim.trails.fadePrune` | Duration | Time to fade/prune trail data; useful for trail maintenance overhead tracking. |
@@ -268,6 +269,7 @@ tests/                                 # Automated test suites
         styles.test.ts                 # Unit tests for diagnostics highlight style selectors
 docs/                                  # Project docs and static doc assets
   3BodySim.png                         # Screenshot image
-  README.md                            # Project documentation (this file)
+  ONBOARDING.md                        # Contributor onboarding and codebase orientation
+  README.md                            # Project documentation overview
   ARCHITECTURE.md                      # Detailed project structure and architecture notes
 ```
