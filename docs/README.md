@@ -19,8 +19,9 @@ The app renders three gravitating bodies on a canvas with trails, diagnostics, p
 - Ejection detection and dissolution detection with auto-pause
 - Diagnostics for energy/momentum drift, pair energies, and per-body kinematics
 - Camera lock modes (`None`, `COM`, `Origin`) plus manual pan/zoom
-- Snapshot-backed rewind (`Back`) with configurable history depth and usage metrics
-- Hold-to-accelerate stepping for both forward and backward step controls
+- Snapshot-backed frame rewind (`REW`) with configurable history depth and usage metrics
+- Frame-cadence advance (`FWD`) plus one-step micro advance (`STEP`) controls
+- Hold-to-accelerate for frame rewind/advance and fixed-rate hold-repeat for micro-step
 
 ## Tech Stack
 
@@ -89,10 +90,11 @@ Playwright E2E rollout planning and recommended initial scenarios are documented
 
 ### Simulation
 
-- `Start / Pause / Resume` to control time evolution
-- `Back` to rewind one captured simulation frame
-- `Step` to advance one integration step
-- `Reset` to reset to current initial conditions
+- `START / PAUSE / RESUME` to control time evolution
+- `REW` to rewind one captured simulation frame boundary
+- `FWD` to advance to the next frame boundary
+- `STEP` to advance by one integration micro-step
+- `RESET` to reset to current initial conditions
 - `History depth` input to set rewind buffer size (with live snapshot/memory usage feedback)
 
 ### Keyboard shortcuts
@@ -100,8 +102,9 @@ Playwright E2E rollout planning and recommended initial scenarios are documented
 - `Space`: start / pause / resume
 - `+` or `=` or numpad `+`: increase simulation rate
 - `-` or `_` or numpad `-`: decrease simulation rate
-- `Right Arrow`: step forward (hold to accelerate burst stepping)
-- `Left Arrow`: step backward when history exists (hold to accelerate burst stepping)
+- `Right Arrow`: frame advance (`FWD`) (hold to accelerate burst stepping)
+- `Left Arrow`: frame rewind (`REW`) when history exists (hold to accelerate burst stepping)
+- `Ctrl + Right Arrow`: micro-step (`STEP`) (hold to repeat at fixed rate)
 - `L`: cycle lock mode (`None -> COM -> Origin`)
 - `G`: toggle grid
 - `C`: toggle center-of-mass marker

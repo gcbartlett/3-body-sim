@@ -14,6 +14,7 @@ import type { BodyState, DiagnosticsSnapshot, PresetProfile, SimParams, WorldSta
 import { useDraftEditPolicy, type DraftEditPolicyHandlers } from "./useDraftEditPolicy";
 import { useSessionPresetCommands } from "./useSessionPresetCommands";
 import { effectiveSimulationDt } from "./simulationTick";
+import { perfMonitor } from "../perf/perfMonitor";
 
 const DEFAULT_REFRESH_RATE_HZ = 60;
 const MIN_REFRESH_RATE_HZ = 24;
@@ -113,7 +114,12 @@ export const useSimulationSession = ({
         const averageDeltaMs =
           sampleCount > 0 ? totalDeltaMs / sampleCount : 1000 / DEFAULT_REFRESH_RATE_HZ;
         const measuredRefreshRateHz = averageDeltaMs > 0 ? 1000 / averageDeltaMs : DEFAULT_REFRESH_RATE_HZ;
-        refreshRateHzRef.current = clampRefreshRateHz(measuredRefreshRateHz);
+        const detectedRefreshRateHz = clampRefreshRateHz(measuredRefreshRateHz);
+        refreshRateHzRef.current = detectedRefreshRateHz;
+        perfMonitor.recordGauge("sim.refreshRateHz.detected", detectedRefreshRateHz);
+        console.info(
+          `[sim] Detected display refresh rate: ${detectedRefreshRateHz.toFixed(2)} Hz`,
+        );
         return;
       }
       rafId = window.requestAnimationFrame(sample);
