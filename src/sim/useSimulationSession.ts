@@ -89,6 +89,8 @@ export const useSimulationSession = ({
   const newInitialStateDeps = {
     worldRef,
     trailsRef,
+    accumulatorRef,
+    lastTimeRef,
     simStepCounterRef,
     historyRef,
     onHistoryChanged,
@@ -133,8 +135,6 @@ export const useSimulationSession = ({
   };
 
   const onReset = () => {
-    accumulatorRef.current = 0;
-    lastTimeRef.current = null;
     setManualMode(false);
     scheduleFastReframe();
     applyNewInitialStateTransition(newInitialStateDeps, draftBodies, paramsRef.current, diagnosticsSnapshot);

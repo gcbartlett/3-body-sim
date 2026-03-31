@@ -39,6 +39,8 @@ export const buildNewInitialStateTransition = (
 export type NewInitialStateTransitionDeps = {
   worldRef: RefObject<WorldState>;
   trailsRef: RefObject<TrailMap>;
+  accumulatorRef: RefObject<number>;
+  lastTimeRef: RefObject<number | null>;
   simStepCounterRef: RefObject<number>;
   historyRef: RefObject<SimulationHistory>;
   onHistoryChanged?: (depth: number) => void;
@@ -57,6 +59,8 @@ export const applyNewInitialStateTransition = (
   deps.setWorld(transition.nextWorld);
   deps.setBaselineDiagnostics(transition.baselineDiagnostics);
   deps.trailsRef.current = {};
+  deps.accumulatorRef.current = 0;
+  deps.lastTimeRef.current = null;
   deps.simStepCounterRef.current = 0;
   clearHistory(deps.historyRef);
   deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));

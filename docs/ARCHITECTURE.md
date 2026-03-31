@@ -6,7 +6,7 @@ This document contains the detailed project structure map.
 
 - The simulation models point-mass Newtonian gravity with a softened force law for numerical stability at close approaches.
 - World progression is deterministic per step and supports run, pause, single-step forward, and snapshot-based step-back.
-- Session transitions (reset, preset apply, random profile generation) rebuild a consistent stopped world state and baseline diagnostics.
+- Session transitions (reset, preset apply, random profile generation) rebuild a consistent stopped world state and baseline diagnostics, clear history/trails, and reset accumulator/timing refs to avoid stale backlog on restart.
 - History depth is user-configurable and intended for precise frame-by-frame rewind workflows.
 - Camera behavior supports unlocked tracking, center-of-mass lock, and origin lock, with manual pan/zoom override.
 - Auto-camera reframing uses the same damping policy across lock modes and fast-reframe-triggering transitions (reset/load/lock/manual exit), while accounting for top overlay occlusion when framing bodies.

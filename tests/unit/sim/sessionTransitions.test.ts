@@ -122,6 +122,8 @@ describe("applyNewInitialStateTransition", () => {
 
     const worldRef = { current: makeWorld({ isRunning: true, elapsedTime: 9 }) };
     const trailsRef = { current: { a: [{ x: 1, y: 2, life: 0.5 }] } };
+    const accumulatorRef = { current: 1.25 };
+    const lastTimeRef = { current: 4567 };
     const simStepCounterRef = { current: 99 };
     const historyRef = makeHistoryRef([
       {
@@ -138,6 +140,8 @@ describe("applyNewInitialStateTransition", () => {
       {
         worldRef: worldRef as never,
         trailsRef: trailsRef as never,
+        accumulatorRef: accumulatorRef as never,
+        lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
         setWorld,
@@ -150,6 +154,8 @@ describe("applyNewInitialStateTransition", () => {
 
     expect(worldRef.current).toEqual(expect.objectContaining({ isRunning: false, elapsedTime: 0 }));
     expect(worldRef.current.bodies).toEqual(nextBodies);
+    expect(accumulatorRef.current).toBe(0);
+    expect(lastTimeRef.current).toBeNull();
     expect(setWorld).toHaveBeenCalledWith(worldRef.current);
     expect(setBaselineDiagnostics).toHaveBeenCalledWith({
       energy: nextBodies.length,
@@ -161,6 +167,8 @@ describe("applyNewInitialStateTransition", () => {
   it("resets trailsRef.current to an empty map", () => {
     const worldRef = { current: makeWorld() };
     const trailsRef = { current: { a: [{ x: 1, y: 2, life: 1 }] } };
+    const accumulatorRef = { current: 2.5 };
+    const lastTimeRef = { current: 7890 };
     const simStepCounterRef = { current: 12 };
     const historyRef = makeHistoryRef();
 
@@ -168,6 +176,8 @@ describe("applyNewInitialStateTransition", () => {
       {
         worldRef: worldRef as never,
         trailsRef: trailsRef as never,
+        accumulatorRef: accumulatorRef as never,
+        lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
         setWorld: vi.fn(),
@@ -184,6 +194,8 @@ describe("applyNewInitialStateTransition", () => {
   it("resets simStepCounterRef.current to 0", () => {
     const worldRef = { current: makeWorld() };
     const trailsRef = { current: {} };
+    const accumulatorRef = { current: 3.75 };
+    const lastTimeRef = { current: 1234 };
     const simStepCounterRef = { current: 47 };
     const historyRef = makeHistoryRef();
 
@@ -191,6 +203,8 @@ describe("applyNewInitialStateTransition", () => {
       {
         worldRef: worldRef as never,
         trailsRef: trailsRef as never,
+        accumulatorRef: accumulatorRef as never,
+        lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
         setWorld: vi.fn(),
