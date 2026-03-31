@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useDraftEditPolicy } from "~/src/sim/useDraftEditPolicy";
 import type { BodyState, SimParams, WorldState } from "~/src/sim/types";
 import { createSimulationHistory, getHistorySnapshots, type SimulationHistory } from "~/src/sim/simulationHistory";
+import type { Dispatch, SetStateAction } from "react";
 
 const makeBodies = (): BodyState[] => [
   {
@@ -61,8 +62,8 @@ describe("useDraftEditPolicy", () => {
     const setParams = vi.fn();
     const setBaselineDiagnostics = vi.fn();
     let draftBodies = makeBodies();
-    const setDraftBodies = vi.fn((updater: (prev: BodyState[]) => BodyState[]) => {
-      draftBodies = updater(draftBodies);
+    const setDraftBodies: Dispatch<SetStateAction<BodyState[]>> = vi.fn((value) => {
+      draftBodies = typeof value === "function" ? value(draftBodies) : value;
     });
 
     const handlers = useDraftEditPolicy({

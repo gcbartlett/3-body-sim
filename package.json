@@ -13,7 +13,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:verbose": "vitest run --reporter=verbose",
-    "build": "tsc --noEmit -p tsconfig.src.json && vite build",
+    "typecheck:src": "tsc --noEmit -p tsconfig.src.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.tests.json",
+    "build": "npm run typecheck:src && npm run typecheck:test && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

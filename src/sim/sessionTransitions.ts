@@ -174,7 +174,7 @@ export const runSingleStepTransition = (
   deps.trailsRef.current = fadeAndPruneTrails(sampledTrails, deps.paramsRef.current.trailFade);
 };
 
-export type SingleStepWithHistoryTransitionDeps = SingleStepTransitionDeps & {
+export type SingleStepWithHistoryTransitionDeps = Omit<SingleStepTransitionDeps, "maxTrailPointsPerBody"> & {
   accumulatorRef: RefObject<number>;
   simStepCounterRef: RefObject<number>;
   forceFastZoomInFramesRef: RefObject<number>;
