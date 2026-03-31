@@ -16,7 +16,7 @@ This document contains the detailed project structure map.
 - Auto-camera reframing uses the same damping policy across lock modes and fast-reframe-triggering transitions (reset/load/lock/manual exit), while accounting for top overlay occlusion when framing bodies.
 - Stage viewport sizing reserves measured bottom diagnostics inset, while top overlay inset informs camera framing bias.
 - Diagnostics are optimized for two use cases: low overhead while running and frame-accurate inspection while paused.
-- Trail rendering is optimized for visual continuity/readability and runtime cost, with both live and rewind trail depth aligned to configured history depth and age-index-based alpha.
+- Trail rendering is optimized for visual continuity/readability and runtime cost, with both live and rewind trail depth aligned to configured history depth and alpha mapped against configured trail capacity (not just currently filled points).
 
 ## Performance Monitoring
 

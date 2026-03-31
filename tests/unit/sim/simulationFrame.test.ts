@@ -110,7 +110,7 @@ describe("runSimulationFrame", () => {
     expect(computeAutoCamera).toHaveBeenCalledWith(
       expect.objectContaining({ topInsetPx: 24 }),
     );
-    expect(fadeAndPruneTrails).toHaveBeenCalledWith({}, 0.02);
+    expect(fadeAndPruneTrails).toHaveBeenCalledWith({}, 0.02, 300);
     expect(drawFrame).toHaveBeenCalledTimes(1);
     expect(onHoverRefresh).toHaveBeenCalledWith("body-1", 5000);
     expect(result.nextCamera).toEqual({ center: { x: 2, y: 3 }, worldUnitsPerPixel: 0.02 });

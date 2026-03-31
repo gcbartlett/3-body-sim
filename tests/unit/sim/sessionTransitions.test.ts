@@ -656,7 +656,11 @@ describe("runSingleStepTransition", () => {
       worldRef.current.bodies,
       300,
     );
-    expect(fadeAndPruneTrails).toHaveBeenCalledWith(updatedTrails, initialParams.trailFade);
+    expect(fadeAndPruneTrails).toHaveBeenCalledWith(
+      updatedTrails,
+      initialParams.trailFade,
+      300,
+    );
   });
 
   it("preserves wrapper behavior when transition returns stopped world with ejection updates", () => {

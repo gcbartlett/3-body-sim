@@ -28,18 +28,21 @@ export const drawFrame = (
 export const fadeAndPruneTrails = (
   trails: TrailMap,
   trailFade: number,
+  maxTrailPointsPerBody?: number,
 ): TrailMap => {
   const gamma = Math.max(0.2, 1 + trailFade * 20);
   const result: TrailMap = {};
 
   for (const [id, points] of Object.entries(trails)) {
+    const capacity = Math.max(1, Math.floor(maxTrailPointsPerBody ?? points.length ?? 1));
     const nextPoints: TrailPoint[] = [];
     if (points.length === 1) {
       nextPoints.push({ ...points[0], life: 1 });
     } else {
-      const denominator = Math.max(1, points.length - 1);
+      const denominator = Math.max(1, capacity - 1);
+      const progressOffset = Math.max(0, capacity - points.length);
       for (let i = 0; i < points.length; ++i) {
-        const progress = i / denominator;
+        const progress = Math.max(0, Math.min(1, (progressOffset + i) / denominator));
         const life = Math.pow(progress, gamma);
         nextPoints.push({ ...points[i], life });
       }

@@ -107,7 +107,11 @@ export const runSimulationFrame = ({
 
   const nextTrails = perfMonitor.measure("sim.trails.fadePrune", () =>
     stepResult.stepsAdvanced > 0
-      ? fadeAndPruneTrails(stepResult.nextTrails, frameState.params.trailFade)
+      ? fadeAndPruneTrails(
+          stepResult.nextTrails,
+          frameState.params.trailFade,
+          runtime.maxTrailPointsPerBody,
+        )
       : stepResult.nextTrails,
   );
   perfMonitor.measure("render.drawFrame", () => {

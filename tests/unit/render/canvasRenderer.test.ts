@@ -35,6 +35,22 @@ describe("fadeAndPruneTrails", () => {
     expect(result.a[1].life).toBe(1);
   });
 
+  it("uses configured trail capacity for life ramp when trail is not yet full", () => {
+    const trails: TrailMap = {
+      a: [
+        { x: 0, y: 0, life: 1 },
+        { x: 1, y: 0, life: 1 },
+        { x: 2, y: 0, life: 1 },
+      ],
+    };
+
+    const result = fadeAndPruneTrails(trails, 0, 11);
+
+    expect(result.a[0].life).toBeCloseTo(0.8, 8);
+    expect(result.a[1].life).toBeCloseTo(0.9, 8);
+    expect(result.a[2].life).toBeCloseTo(1, 8);
+  });
+
   it("returns empty map only for ids with no points", () => {
     const trails: TrailMap = {
       a: [],

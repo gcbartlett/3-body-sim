@@ -171,7 +171,11 @@ export const runSingleStepTransition = (
     nextWorld.bodies,
     deps.maxTrailPointsPerBody,
   );
-  deps.trailsRef.current = fadeAndPruneTrails(sampledTrails, deps.paramsRef.current.trailFade);
+  deps.trailsRef.current = fadeAndPruneTrails(
+    sampledTrails,
+    deps.paramsRef.current.trailFade,
+    deps.maxTrailPointsPerBody,
+  );
 };
 
 export type SingleStepWithHistoryTransitionDeps = Omit<SingleStepTransitionDeps, "maxTrailPointsPerBody"> & {
@@ -334,6 +338,7 @@ export const runFrameRewindTransition = (deps: FrameRewindTransitionDeps): boole
   deps.trailsRef.current = fadeAndPruneTrails(
     deriveTrailsFromHistory(deps.historyRef.current, restored.world),
     deps.paramsRef.current.trailFade,
+    deps.historyRef.current.maxSteps,
   );
   deps.lastTimeRef.current = null;
   deps.hoverLastUpdateTimeRef.current = 0;
