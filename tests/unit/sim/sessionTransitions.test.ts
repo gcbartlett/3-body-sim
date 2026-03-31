@@ -10,7 +10,7 @@ vi.mock("~/src/sim/ejection", () => ({
 }));
 
 vi.mock("~/src/sim/simulationPolicies", () => ({
-  appendTrailPoints: vi.fn(),
+  appendTrailPointsWithLimit: vi.fn(),
 }));
 
 vi.mock("~/src/render/canvasRenderer", () => ({
@@ -20,7 +20,7 @@ vi.mock("~/src/render/canvasRenderer", () => ({
 import { evaluateEjection } from "~/src/sim/ejection";
 import { fadeAndPruneTrails } from "~/src/render/canvasRenderer";
 import { velocityVerletStep } from "~/src/sim/integrators";
-import { appendTrailPoints } from "~/src/sim/simulationPolicies";
+import { appendTrailPointsWithLimit } from "~/src/sim/simulationPolicies";
 import {
   applyNewInitialStateTransition,
   buildNewInitialStateTransition,
@@ -126,7 +126,6 @@ describe("applyNewInitialStateTransition", () => {
     const historyRef = makeHistoryRef([
       {
         world: makeWorld(),
-        trails: {},
         accumulator: 1,
         simStepCounter: 2,
         forceFastZoomInFrames: 3,
@@ -216,7 +215,7 @@ describe("runSingleStepWithHistoryTransition", () => {
       ejectedBodyIds: world.ejectedBodyIds,
       isRunning: false,
     }));
-    vi.mocked(appendTrailPoints).mockReturnValue({});
+    vi.mocked(appendTrailPointsWithLimit).mockReturnValue({});
     vi.mocked(fadeAndPruneTrails).mockReturnValue({});
   });
 
@@ -247,7 +246,6 @@ describe("runSingleStepWithHistoryTransition", () => {
     expect(getHistorySnapshots(historyRef.current)).toHaveLength(1);
     expect(getHistorySnapshots(historyRef.current)[0]).toEqual({
       world: makeWorld({ elapsedTime: 2 }),
-      trails: {},
       accumulator: 0.33,
       simStepCounter: 9,
       forceFastZoomInFrames: 7,
@@ -499,7 +497,7 @@ describe("runSingleStepTransition", () => {
       isRunning: false,
     });
     const updatedTrails = { a: [{ x: 3, y: 4, life: 1 }] };
-    vi.mocked(appendTrailPoints).mockReturnValue(updatedTrails);
+    vi.mocked(appendTrailPointsWithLimit).mockReturnValue(updatedTrails);
     const decayedTrails = { a: [{ x: 3, y: 4, life: 0.99 }] };
     vi.mocked(fadeAndPruneTrails).mockReturnValue(decayedTrails);
 
@@ -508,6 +506,7 @@ describe("runSingleStepTransition", () => {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
         trailsRef: trailsRef as never,
+        maxTrailPointsPerBody: 300,
         setWorld,
       },
       applyDissolutionProgress,
@@ -520,9 +519,10 @@ describe("runSingleStepTransition", () => {
     expect(worldRef.current.ejectedBodyId).toBe("a");
     expect(worldRef.current.ejectedBodyIds).toEqual(["a"]);
     expect(trailsRef.current).toBe(decayedTrails);
-    expect(appendTrailPoints).toHaveBeenCalledWith(
+    expect(appendTrailPointsWithLimit).toHaveBeenCalledWith(
       initialTrails,
       worldRef.current.bodies,
+      300,
     );
     expect(fadeAndPruneTrails).toHaveBeenCalledWith(updatedTrails, initialParams.trailFade);
   });
@@ -540,7 +540,7 @@ describe("runSingleStepTransition", () => {
       ejectedBodyIds: ["b", "c"],
       isRunning: false,
     });
-    vi.mocked(appendTrailPoints).mockReturnValue({});
+    vi.mocked(appendTrailPointsWithLimit).mockReturnValue({});
     vi.mocked(fadeAndPruneTrails).mockReturnValue({});
 
     runSingleStepTransition(
@@ -548,6 +548,7 @@ describe("runSingleStepTransition", () => {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
         trailsRef: trailsRef as never,
+        maxTrailPointsPerBody: 300,
         setWorld,
       },
       (world) => world,
@@ -562,8 +563,13 @@ describe("runSingleStepTransition", () => {
 });
 
 describe("runStepBackTransition", () => {
+  beforeEach(() => {
+    vi.mocked(fadeAndPruneTrails).mockImplementation((trails) => trails);
+  });
+
   it("is a no-op when history is empty", () => {
     const worldRef = { current: makeWorld({ elapsedTime: 10, isRunning: true }) };
+    const paramsRef = { current: makeParams() };
     const accumulatorRef = { current: 2 };
     const simStepCounterRef = { current: 3 };
     const forceFastZoomInFramesRef = { current: 4 };
@@ -575,6 +581,7 @@ describe("runStepBackTransition", () => {
 
     const didStepBack = runStepBackTransition({
       worldRef: worldRef as never,
+      paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
       simStepCounterRef: simStepCounterRef as never,
       forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
@@ -590,7 +597,7 @@ describe("runStepBackTransition", () => {
     expect(worldRef.current.elapsedTime).toBe(10);
   });
 
-  it("restores snapshot atomically, clears trails, and resets timing refs", () => {
+  it("restores snapshot atomically, rebuilds trails, and resets timing refs", () => {
     const snapshotWorld = makeWorld({
       elapsedTime: 4,
       isRunning: true,
@@ -601,13 +608,13 @@ describe("runStepBackTransition", () => {
     const historyRef = makeHistoryRef([
       {
         world: snapshotWorld,
-        trails: { a: [{ x: 10, y: 11, life: 0.75 }] },
         accumulator: 0.75,
         simStepCounter: 21,
         forceFastZoomInFrames: 11,
       },
     ]);
     const worldRef = { current: makeWorld({ elapsedTime: 99, isRunning: true }) };
+    const paramsRef = { current: makeParams() };
     const accumulatorRef = { current: 0 };
     const simStepCounterRef = { current: 0 };
     const forceFastZoomInFramesRef = { current: 0 };
@@ -618,6 +625,7 @@ describe("runStepBackTransition", () => {
 
     const didStepBack = runStepBackTransition({
       worldRef: worldRef as never,
+      paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
       simStepCounterRef: simStepCounterRef as never,
       forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
@@ -635,7 +643,11 @@ describe("runStepBackTransition", () => {
     expect(accumulatorRef.current).toBe(0.75);
     expect(simStepCounterRef.current).toBe(21);
     expect(forceFastZoomInFramesRef.current).toBe(11);
-    expect(trailsRef.current).toEqual({ a: [{ x: 10, y: 11, life: 0.75 }] });
+    expect(trailsRef.current).toEqual({
+      a: [{ x: snapshotWorld.bodies[0].position.x, y: snapshotWorld.bodies[0].position.y, life: 1 }],
+      b: [{ x: snapshotWorld.bodies[1].position.x, y: snapshotWorld.bodies[1].position.y, life: 1 }],
+      c: [{ x: snapshotWorld.bodies[2].position.x, y: snapshotWorld.bodies[2].position.y, life: 1 }],
+    });
     expect(lastTimeRef.current).toBeNull();
     expect(hoverLastUpdateTimeRef.current).toBe(0);
     expect(setWorld).toHaveBeenCalledWith(worldRef.current);
@@ -655,8 +667,10 @@ describe("runStepBackTransition", () => {
       ejectedBodyIds: world.ejectedBodyIds,
       isRunning: false,
     }));
-    vi.mocked(appendTrailPoints).mockReturnValue({ a: [{ x: 10, y: 10, life: 1 }] });
-    vi.mocked(fadeAndPruneTrails).mockReturnValue({ a: [{ x: 10, y: 10, life: 0.8 }] });
+    vi.mocked(appendTrailPointsWithLimit).mockReturnValue({ a: [{ x: 10, y: 10, life: 1 }] });
+    vi.mocked(fadeAndPruneTrails)
+      .mockImplementationOnce(() => ({ a: [{ x: 10, y: 10, life: 0.8 }] }))
+      .mockImplementation((trails) => trails);
 
     const startingWorld = makeWorld({ elapsedTime: 3, isRunning: false });
     const startingTrails = { a: [{ x: 2, y: 2, life: 0.95 }] };
@@ -685,6 +699,7 @@ describe("runStepBackTransition", () => {
 
     const didStepBack = runStepBackTransition({
       worldRef: worldRef as never,
+      paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
       simStepCounterRef: simStepCounterRef as never,
       forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
@@ -700,6 +715,10 @@ describe("runStepBackTransition", () => {
     expect(accumulatorRef.current).toBe(0.4);
     expect(simStepCounterRef.current).toBe(10);
     expect(forceFastZoomInFramesRef.current).toBe(5);
-    expect(trailsRef.current).toEqual(startingTrails);
+    expect(trailsRef.current).toEqual({
+      a: [{ x: startingWorld.bodies[0].position.x, y: startingWorld.bodies[0].position.y, life: 1 }],
+      b: [{ x: startingWorld.bodies[1].position.x, y: startingWorld.bodies[1].position.y, life: 1 }],
+      c: [{ x: startingWorld.bodies[2].position.x, y: startingWorld.bodies[2].position.y, life: 1 }],
+    });
   });
 });

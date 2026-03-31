@@ -79,7 +79,6 @@ describe("applySimulationFrameResult", () => {
     expect(getHistorySnapshots(historyRef.current)).toHaveLength(1);
     expect(getHistorySnapshots(historyRef.current)[0]).toEqual({
       world: currentWorld,
-      trails: { a: [{ x: 1, y: 2, life: 0.9 }] },
       accumulator: 0.2,
       simStepCounter: 8,
       forceFastZoomInFrames: 6,

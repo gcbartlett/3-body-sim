@@ -7,6 +7,7 @@ import {
   clearHistory,
   cloneWorldState,
   createSimulationHistory,
+  deriveTrailsFromHistory,
   getHistorySnapshots,
   getSimulationHistoryMetrics,
   popSnapshot,
@@ -17,7 +18,6 @@ import {
   type SimulationSnapshot,
 } from "~/src/sim/simulationHistory";
 import type { WorldState } from "~/src/sim/types";
-import type { TrailMap } from "~/src/render/canvasRenderer";
 
 const makeWorld = (): WorldState => ({
   bodies: [
@@ -46,14 +46,6 @@ const makeWorld = (): WorldState => ({
   dissolutionJustDetected: false,
 });
 
-const makeTrails = (): TrailMap => ({
-  a: [
-    { x: 1, y: 2, life: 0.9 },
-    { x: 2, y: 3, life: 0.5 },
-  ],
-  b: [{ x: -1, y: -2, life: 0.6 }],
-});
-
 const makeSnapshot = (id: string): SimulationSnapshot =>
   captureSnapshot({
     world: {
@@ -61,7 +53,6 @@ const makeSnapshot = (id: string): SimulationSnapshot =>
       ejectedBodyId: id,
       ejectedBodyIds: [id],
     },
-    trails: makeTrails(),
     accumulator: id.length,
     simStepCounter: id.length * 10,
     forceFastZoomInFrames: id.length * 2,
@@ -96,7 +87,6 @@ describe("captureSnapshot", () => {
     const world = makeWorld();
     const snapshot = captureSnapshot({
       world,
-      trails: makeTrails(),
       accumulator: 0.75,
       simStepCounter: 25,
       forceFastZoomInFrames: 8,
@@ -107,12 +97,19 @@ describe("captureSnapshot", () => {
     expect(snapshot.accumulator).toBe(0.75);
     expect(snapshot.simStepCounter).toBe(25);
     expect(snapshot.forceFastZoomInFrames).toBe(8);
-    expect(snapshot.trails).toEqual(makeTrails());
 
     world.bodies[0].velocity.y = 123;
-    snapshot.trails.a[0].x = 123;
     expect(snapshot.world.bodies[0].velocity.y).toBe(4);
-    expect(makeTrails().a[0].x).toBe(1);
+  });
+
+  it("does not include trail payload in snapshots", () => {
+    const snapshot = captureSnapshot({
+      world: makeWorld(),
+      accumulator: 0,
+      simStepCounter: 0,
+      forceFastZoomInFrames: 0,
+    });
+    expect("trails" in snapshot).toBe(false);
   });
 });
 
@@ -165,7 +162,6 @@ describe("restoreSnapshot", () => {
         ...makeWorld(),
         isRunning: true,
       },
-      trails: makeTrails(),
       accumulator: 1.25,
       simStepCounter: 40,
       forceFastZoomInFrames: 7,
@@ -179,7 +175,6 @@ describe("restoreSnapshot", () => {
     expect(restored.accumulator).toBe(1.25);
     expect(restored.simStepCounter).toBe(40);
     expect(restored.forceFastZoomInFrames).toBe(7);
-    expect(restored.trails).toEqual(makeTrails());
   });
 
   it("does not alias restored world to the stored snapshot and keeps snapshot unchanged", () => {
@@ -194,10 +189,54 @@ describe("restoreSnapshot", () => {
     expect(restored.world.bodies[0]).not.toBe(snapshot.world.bodies[0]);
 
     restored.world.bodies[0].position.x = 1234;
-    restored.trails.a[0].x = 4321;
     expect(snapshot.world.bodies[0].position.x).toBe(1);
     expect(snapshot.world).toEqual(originalSnapshotWorld);
-    expect(snapshot.trails.a[0].x).toBe(1);
+  });
+});
+
+describe("deriveTrailsFromHistory", () => {
+  it("derives trails from retained history and latest world", () => {
+    const historyRef: { current: SimulationHistory } = {
+      current: createSimulationHistory(300),
+    };
+    for (let i = 0; i < 610; ++i) {
+      pushSnapshot(
+        historyRef,
+        captureSnapshot({
+          world: {
+            ...makeWorld(),
+            bodies: makeWorld().bodies.map((body) => ({
+              ...body,
+              position: { x: body.position.x + i, y: body.position.y + i },
+            })),
+          },
+          accumulator: i,
+          simStepCounter: i,
+          forceFastZoomInFrames: 0,
+        }),
+      );
+    }
+    const latestWorld: WorldState = {
+      ...makeWorld(),
+      bodies: makeWorld().bodies.map((body) => ({
+        ...body,
+        position: { x: body.position.x + 999, y: body.position.y + 999 },
+      })),
+    };
+
+    const trails = deriveTrailsFromHistory(historyRef.current, latestWorld);
+    expect(trails.a.length).toBeLessThanOrEqual(historyRef.current.maxSteps);
+    expect(trails.b.length).toBeLessThanOrEqual(historyRef.current.maxSteps);
+    expect(trails.a[trails.a.length - 1]).toEqual({
+      x: latestWorld.bodies[0].position.x,
+      y: latestWorld.bodies[0].position.y,
+      life: 1,
+    });
+    expect(trails.b[trails.b.length - 1]).toEqual({
+      x: latestWorld.bodies[1].position.x,
+      y: latestWorld.bodies[1].position.y,
+      life: 1,
+    });
   });
 });
 

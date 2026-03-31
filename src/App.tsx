@@ -442,6 +442,7 @@ function App() {
       isRunning: world.isRunning,
       lockMode,
       manualPanZoom,
+      historyMaxSteps: historyMetrics.maxSteps,
       topOverlayInsetPx,
       showOriginMarker,
       showGrid,

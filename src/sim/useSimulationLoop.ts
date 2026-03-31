@@ -27,6 +27,7 @@ type UseSimulationLoopArgs = {
     isRunning: boolean;
     lockMode: LockMode;
     manualPanZoom: boolean;
+    historyMaxSteps: number;
     topOverlayInsetPx: number;
     showOriginMarker: boolean;
     showGrid: boolean;
@@ -104,7 +105,6 @@ export const applySimulationFrameResult = ({
         historyRef,
         captureSnapshot({
           world: currentWorld,
-          trails: trailsRef.current,
           accumulator: accumulatorRef.current,
           simStepCounter: simStepCounterRef.current,
           forceFastZoomInFrames: forceFastZoomInFramesRef.current,
@@ -157,6 +157,7 @@ export const useSimulationLoop = ({
     isRunning,
     lockMode,
     manualPanZoom,
+    historyMaxSteps,
     topOverlayInsetPx,
     showOriginMarker,
     showGrid,
@@ -233,6 +234,7 @@ export const useSimulationLoop = ({
         runtime: {
           lockMode,
           manualPanZoom,
+          maxTrailPointsPerBody: historyMaxSteps,
           topOverlayInsetPx,
           showOriginMarker,
           showGrid,
@@ -299,6 +301,7 @@ export const useSimulationLoop = ({
   }, [
     lockMode,
     manualPanZoom,
+    historyMaxSteps,
     reactWorldPublishIntervalMs,
     showCenterOfMass,
     showGrid,

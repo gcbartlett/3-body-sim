@@ -6,7 +6,6 @@ import type { BodyState, DiagnosticsSnapshot, SimParams, WorldState } from "./ty
 
 export type BodyEditField = "mass" | "position.x" | "position.y" | "velocity.x" | "velocity.y";
 
-const MAX_TRAIL_POINTS_PER_BODY = 2400;
 export const DISSOLUTION_TIME_THRESHOLD_SECONDS = 10;
 const MIN_SIMULATION_SPEED = 0.01;
 const MAX_SIMULATION_SPEED = 30;
@@ -37,14 +36,19 @@ export const diagnosticsSnapshot = (bodies: BodyState[], params: SimParams): Dia
   momentum: totalMomentum(bodies),
 });
 
-export const appendTrailPoints = (trails: TrailMap, bodies: BodyState[]): TrailMap => {
+export const appendTrailPointsWithLimit = (
+  trails: TrailMap,
+  bodies: BodyState[],
+  maxTrailPointsPerBody: number,
+): TrailMap => {
+  const maxPoints = Math.max(1, Math.floor(maxTrailPointsPerBody));
   const updated: TrailMap = { ...trails };
   for (const body of bodies) {
     const existing = updated[body.id] ?? [];
     const next = [...existing, { x: body.position.x, y: body.position.y, life: 1 }];
     updated[body.id] =
-      next.length > MAX_TRAIL_POINTS_PER_BODY
-        ? next.slice(next.length - MAX_TRAIL_POINTS_PER_BODY)
+      next.length > maxPoints
+        ? next.slice(next.length - maxPoints)
         : next;
   }
   return updated;

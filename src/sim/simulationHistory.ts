@@ -8,7 +8,6 @@ export const MAX_HISTORY_STEPS = 2000;
 
 export type SimulationSnapshot = {
   world: WorldState;
-  trails: TrailMap;
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
@@ -26,7 +25,6 @@ export type SimulationHistory = {
 
 type CaptureSnapshotArgs = {
   world: WorldState;
-  trails: TrailMap;
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
@@ -42,7 +40,6 @@ type RestoreSnapshotArgs = {
 
 export type RestoredSimulationState = {
   world: WorldState;
-  trails: TrailMap;
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
@@ -60,19 +57,6 @@ const cloneBodies = (bodies: WorldState["bodies"]): WorldState["bodies"] =>
     position: { ...body.position },
     velocity: { ...body.velocity },
   }));
-
-const cloneTrailMap = (trails: TrailMap): TrailMap => {
-  return perfMonitor.measure("history.cloneTrailMap", () => {
-    const cloned: TrailMap = {};
-    let trailPointCount = 0;
-    for (const [id, points] of Object.entries(trails)) {
-      trailPointCount += points.length;
-      cloned[id] = points.map((point) => ({ ...point }));
-    }
-    perfMonitor.recordGauge("history.cloneTrailMap.points", trailPointCount);
-    return cloned;
-  });
-};
 
 export const clampHistoryMaxSteps = (value: number): number => {
   const rounded = Math.round(value);
@@ -96,14 +80,12 @@ export const cloneWorldState = (world: WorldState): WorldState => ({
 
 export const captureSnapshot = ({
   world,
-  trails,
   accumulator,
   simStepCounter,
   forceFastZoomInFrames,
 }: CaptureSnapshotArgs): SimulationSnapshot => ({
   ...perfMonitor.measure("history.captureSnapshot", () => ({
     world: cloneWorldState(world),
-    trails: cloneTrailMap(trails),
     accumulator,
     simStepCounter,
     forceFastZoomInFrames,
@@ -112,8 +94,7 @@ export const captureSnapshot = ({
 
 const estimateSnapshotBytes = (snapshot: SimulationSnapshot): number => {
   const bodyCount = snapshot.world.bodies.length;
-  const trailPoints = Object.values(snapshot.trails).reduce((acc, points) => acc + points.length, 0);
-  return bodyCount * 160 + trailPoints * 32 + 64;
+  return bodyCount * 160 + 64;
 };
 
 const totalEstimatedBytes = (snapshots: readonly SimulationSnapshot[]): number =>
@@ -278,8 +259,49 @@ export const restoreSnapshot = ({
   snapshot,
 }: RestoreSnapshotArgs): RestoredSimulationState => ({
   world: { ...cloneWorldState(snapshot.world), isRunning: false },
-  trails: cloneTrailMap(snapshot.trails),
   accumulator: snapshot.accumulator,
   simStepCounter: snapshot.simStepCounter,
   forceFastZoomInFrames: snapshot.forceFastZoomInFrames,
 });
+
+const derivedLifeAt = (pointIndex: number, totalPoints: number): number => {
+  if (totalPoints <= 1) {
+    return 1;
+  }
+  return Math.max(0.02, Math.min(1, (pointIndex + 1) / totalPoints));
+};
+
+export const deriveTrailsFromHistory = (
+  history: SimulationHistory,
+  latestWorld: WorldState,
+): TrailMap => {
+  const maxDerivedTrailPointsPerBody = clampHistoryMaxSteps(history.maxSteps);
+  const snapshots = getHistorySnapshots(history);
+  const sampledWorlds =
+    snapshots.length >= maxDerivedTrailPointsPerBody
+      ? snapshots.slice(snapshots.length - (maxDerivedTrailPointsPerBody - 1)).map(
+          (snapshot) => snapshot.world,
+        )
+      : snapshots.map((snapshot) => snapshot.world);
+
+  const trails: TrailMap = {};
+  for (const world of sampledWorlds) {
+    for (const body of world.bodies) {
+      const points = trails[body.id] ?? [];
+      points.push({ x: body.position.x, y: body.position.y, life: 1 });
+      trails[body.id] = points;
+    }
+  }
+  for (const body of latestWorld.bodies) {
+    const points = trails[body.id] ?? [];
+    points.push({ x: body.position.x, y: body.position.y, life: 1 });
+    trails[body.id] = points;
+  }
+  for (const [id, points] of Object.entries(trails)) {
+    trails[id] = points.map((point, index) => ({
+      ...point,
+      life: derivedLifeAt(index, points.length),
+    }));
+  }
+  return trails;
+};

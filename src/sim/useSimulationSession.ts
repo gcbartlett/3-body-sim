@@ -106,6 +106,7 @@ export const useSimulationSession = ({
     worldRef,
     paramsRef,
     trailsRef,
+    maxTrailPointsPerBody: 1,
     accumulatorRef,
     simStepCounterRef,
     forceFastZoomInFramesRef,
@@ -115,6 +116,7 @@ export const useSimulationSession = ({
   };
   const stepBackDeps = {
     worldRef,
+    paramsRef,
     accumulatorRef,
     simStepCounterRef,
     forceFastZoomInFramesRef,

@@ -46,7 +46,6 @@ describe("useDraftEditPolicy", () => {
     current: createSimulationHistory(300, [
       {
         world: makeWorld({ elapsedTime: 5, isRunning: true }),
-        trails: {},
         accumulator: 1,
         simStepCounter: 2,
         forceFastZoomInFrames: 3,

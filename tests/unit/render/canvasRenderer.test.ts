@@ -3,19 +3,24 @@ import { fadeAndPruneTrails } from "~/src/render/canvasRenderer";
 import type { TrailMap } from "~/src/render/layers/types";
 
 describe("fadeAndPruneTrails", () => {
-  it("applies decay factor max(0, 1 - trailFade) to each point life", () => {
+  it("recomputes life from trail age index so newest point stays brightest", () => {
     const trails: TrailMap = {
-      a: [{ x: 1, y: 2, life: 1 }],
-      b: [{ x: 3, y: 4, life: 0.5 }],
+      a: [
+        { x: 1, y: 2, life: 1 },
+        { x: 2, y: 2, life: 1 },
+        { x: 3, y: 2, life: 1 },
+      ],
     };
 
-    const result = fadeAndPruneTrails(trails, 0.25);
+    const result = fadeAndPruneTrails(trails, 0.05);
 
-    expect(result.a).toEqual([{ x: 1, y: 2, life: 0.75 }]);
-    expect(result.b).toEqual([{ x: 3, y: 4, life: 0.375 }]);
+    expect(result.a[0].life).toBe(0);
+    expect(result.a[1].life).toBeGreaterThan(0);
+    expect(result.a[1].life).toBeLessThan(1);
+    expect(result.a[2].life).toBe(1);
   });
 
-  it("prunes points at or below threshold after decay and keeps strictly greater", () => {
+  it("preserves all points and only remaps their life", () => {
     const trails: TrailMap = {
       a: [
         { x: 0, y: 0, life: 0.03 },
@@ -25,18 +30,22 @@ describe("fadeAndPruneTrails", () => {
 
     const result = fadeAndPruneTrails(trails, 0.25);
 
-    expect(result.a).toEqual([{ x: 0, y: 0, life: 0.0225 }]);
+    expect(result.a).toHaveLength(2);
+    expect(result.a[0].life).toBe(0);
+    expect(result.a[1].life).toBe(1);
   });
 
-  it("returns empty arrays for all ids when trailFade is >= 1", () => {
+  it("returns empty map only for ids with no points", () => {
     const trails: TrailMap = {
-      a: [{ x: 1, y: 2, life: 1 }],
+      a: [],
       b: [{ x: 3, y: 4, life: 0.6 }],
     };
 
     const result = fadeAndPruneTrails(trails, 1.5);
 
-    expect(result).toEqual({ a: [], b: [] });
+    expect(result.a).toBeUndefined();
+    expect(result.b).toHaveLength(1);
+    expect(result.b[0].life).toBe(1);
   });
 
   it("returns new map and point objects without mutating input", () => {
@@ -51,6 +60,6 @@ describe("fadeAndPruneTrails", () => {
     expect(result.a).not.toBe(trails.a);
     expect(result.a[0]).not.toBe(originalPoint);
     expect(trails.a[0]).toEqual({ x: 1, y: 2, life: 0.9 });
-    expect(result.a[0]).toEqual({ x: 1, y: 2, life: 0.81 });
+    expect(result.a[0]).toEqual({ x: 1, y: 2, life: 1 });
   });
 });

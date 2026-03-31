@@ -29,18 +29,24 @@ export const fadeAndPruneTrails = (
   trails: TrailMap,
   trailFade: number,
 ): TrailMap => {
-  const decayFactor = Math.max(0, 1 - trailFade);
+  const gamma = Math.max(0.2, 1 + trailFade * 20);
   const result: TrailMap = {};
 
   for (const [id, points] of Object.entries(trails)) {
     const nextPoints: TrailPoint[] = [];
-    for (const point of points) {
-      const life = point.life * decayFactor;
-      if (life > 0.015) {
-        nextPoints.push({ ...point, life });
+    if (points.length === 1) {
+      nextPoints.push({ ...points[0], life: 1 });
+    } else {
+      const denominator = Math.max(1, points.length - 1);
+      for (let i = 0; i < points.length; ++i) {
+        const progress = i / denominator;
+        const life = Math.pow(progress, gamma);
+        nextPoints.push({ ...points[i], life });
       }
     }
-    result[id] = nextPoints;
+    if (nextPoints.length > 0) {
+      result[id] = nextPoints;
+    }
   }
 
   return result;

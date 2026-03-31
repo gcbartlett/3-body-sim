@@ -6,13 +6,14 @@ import { velocityVerletStep } from "./integrators";
 import {
   captureSnapshot,
   clearHistory,
+  deriveTrailsFromHistory,
   getHistorySnapshotCount,
   popSnapshot,
   pushSnapshot,
   restoreSnapshot,
   type SimulationHistory,
 } from "./simulationHistory";
-import { appendTrailPoints } from "./simulationPolicies";
+import { appendTrailPointsWithLimit } from "./simulationPolicies";
 import type { BodyState, DiagnosticsSnapshot, SimParams, WorldState } from "./types";
 import { createStoppedWorld } from "./worldState";
 
@@ -139,6 +140,7 @@ export type SingleStepTransitionDeps = {
   worldRef: RefObject<WorldState>;
   paramsRef: RefObject<SimParams>;
   trailsRef: RefObject<TrailMap>;
+  maxTrailPointsPerBody: number;
   setWorld: Dispatch<SetStateAction<WorldState>>;
 };
 
@@ -153,7 +155,11 @@ export const runSingleStepTransition = (
   );
   deps.worldRef.current = nextWorld;
   deps.setWorld(nextWorld);
-  const sampledTrails = appendTrailPoints(deps.trailsRef.current, nextWorld.bodies);
+  const sampledTrails = appendTrailPointsWithLimit(
+    deps.trailsRef.current,
+    nextWorld.bodies,
+    deps.maxTrailPointsPerBody,
+  );
   deps.trailsRef.current = fadeAndPruneTrails(sampledTrails, deps.paramsRef.current.trailFade);
 };
 
@@ -173,18 +179,24 @@ export const runSingleStepWithHistoryTransition = (
     deps.historyRef,
     captureSnapshot({
       world: deps.worldRef.current,
-      trails: deps.trailsRef.current,
       accumulator: deps.accumulatorRef.current,
       simStepCounter: deps.simStepCounterRef.current,
       forceFastZoomInFrames: deps.forceFastZoomInFramesRef.current,
     }),
   );
   deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
-  runSingleStepTransition(deps, applyDissolutionProgress);
+  runSingleStepTransition(
+    {
+      ...deps,
+      maxTrailPointsPerBody: deps.historyRef.current.maxSteps,
+    },
+    applyDissolutionProgress,
+  );
 };
 
 export type StepBackTransitionDeps = {
   worldRef: RefObject<WorldState>;
+  paramsRef: RefObject<SimParams>;
   accumulatorRef: RefObject<number>;
   simStepCounterRef: RefObject<number>;
   forceFastZoomInFramesRef: RefObject<number>;
@@ -208,7 +220,10 @@ export const runStepBackTransition = (deps: StepBackTransitionDeps): boolean => 
   deps.accumulatorRef.current = restored.accumulator;
   deps.simStepCounterRef.current = restored.simStepCounter;
   deps.forceFastZoomInFramesRef.current = restored.forceFastZoomInFrames;
-  deps.trailsRef.current = restored.trails;
+  deps.trailsRef.current = fadeAndPruneTrails(
+    deriveTrailsFromHistory(deps.historyRef.current, restored.world),
+    deps.paramsRef.current.trailFade,
+  );
   deps.lastTimeRef.current = null;
   deps.hoverLastUpdateTimeRef.current = 0;
   deps.setWorld(restored.world);

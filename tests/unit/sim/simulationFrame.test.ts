@@ -82,6 +82,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "none",
         manualPanZoom: false,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 24,
         showOriginMarker: true,
         showGrid: true,
@@ -129,6 +130,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "com",
         manualPanZoom: true,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 0,
         showOriginMarker: false,
         showGrid: false,
@@ -167,6 +169,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "none",
         manualPanZoom: false,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 0,
         showOriginMarker: false,
         showGrid: false,
@@ -202,6 +205,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "none",
         manualPanZoom: false,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 0,
         showOriginMarker: false,
         showGrid: false,
@@ -246,6 +250,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "origin",
         manualPanZoom: true,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 0,
         showOriginMarker: false,
         showGrid: false,
@@ -304,6 +309,7 @@ describe("runSimulationFrame", () => {
       runtime: {
         lockMode: "none",
         manualPanZoom: true,
+        maxTrailPointsPerBody: 300,
         topOverlayInsetPx: 0,
         showOriginMarker: true,
         showGrid: false,

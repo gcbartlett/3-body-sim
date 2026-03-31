@@ -2,7 +2,7 @@
 import { drawFrame, fadeAndPruneTrails, type TrailMap } from "../render/canvasRenderer";
 import { computeAutoCamera } from "./cameraPolicy";
 import { centerOfMass } from "./physics";
-import { appendTrailPoints, applyDissolutionProgress } from "./simulationPolicies";
+import { appendTrailPointsWithLimit, applyDissolutionProgress } from "./simulationPolicies";
 import { advanceRunningWorldStep } from "./simulationTick";
 import type { LockMode, SimParams, WorldState } from "./types";
 import type { Camera } from "./camera";
@@ -23,6 +23,7 @@ type SimulationFrameArgs = {
   runtime: {
     lockMode: LockMode;
     manualPanZoom: boolean;
+    maxTrailPointsPerBody: number;
     topOverlayInsetPx: number;
     showOriginMarker: boolean;
     showGrid: boolean;
@@ -73,7 +74,8 @@ export const runSimulationFrame = ({
       accumulator: frameState.accumulator,
       trails: frameState.trails,
       simStepCounter: frameState.simStepCounter,
-      appendTrailPoints,
+      appendTrailPoints: (trails, bodies) =>
+        appendTrailPointsWithLimit(trails, bodies, runtime.maxTrailPointsPerBody),
       applyDissolutionProgress,
     }),
   );
