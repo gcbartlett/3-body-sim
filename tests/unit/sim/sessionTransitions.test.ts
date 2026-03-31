@@ -21,6 +21,8 @@ import { evaluateEjection } from "~/src/sim/ejection";
 import { fadeAndPruneTrails } from "~/src/render/canvasRenderer";
 import { velocityVerletStep } from "~/src/sim/integrators";
 import { appendTrailPointsWithLimit } from "~/src/sim/simulationPolicies";
+import type { TrailMap } from "~/src/render/canvasRenderer";
+import { advanceRunningWorldStep, effectiveSimulationDt } from "~/src/sim/simulationTick";
 import {
   applyNewInitialStateTransition,
   buildNewInitialStateTransition,
@@ -264,6 +266,7 @@ describe("runSingleStepWithHistoryTransition", () => {
       simStepCounter: 9,
       forceFastZoomInFrames: 7,
     });
+    expect(simStepCounterRef.current).toBe(10);
     expect(setWorld).toHaveBeenCalledTimes(1);
   });
 });
@@ -493,6 +496,7 @@ describe("runSingleStepTransition", () => {
     const worldRef = { current: initialWorld };
     const paramsRef = { current: initialParams };
     const trailsRef = { current: initialTrails };
+    const simStepCounterRef = { current: 4 };
     const setWorld = vi.fn();
     const applyDissolutionProgress = vi.fn((world: WorldState) => ({
       ...world,
@@ -520,6 +524,7 @@ describe("runSingleStepTransition", () => {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
         trailsRef: trailsRef as never,
+        simStepCounterRef: simStepCounterRef as never,
         maxTrailPointsPerBody: 300,
         setWorld,
       },
@@ -532,6 +537,7 @@ describe("runSingleStepTransition", () => {
     expect(worldRef.current.isRunning).toBe(false);
     expect(worldRef.current.ejectedBodyId).toBe("a");
     expect(worldRef.current.ejectedBodyIds).toEqual(["a"]);
+    expect(simStepCounterRef.current).toBe(5);
     expect(trailsRef.current).toBe(decayedTrails);
     expect(appendTrailPointsWithLimit).toHaveBeenCalledWith(
       initialTrails,
@@ -545,6 +551,7 @@ describe("runSingleStepTransition", () => {
     const worldRef = { current: makeWorld({ isRunning: true }) };
     const paramsRef = { current: makeParams({ dt: 0.1 }) };
     const trailsRef = { current: {} };
+    const simStepCounterRef = { current: 0 };
     const setWorld = vi.fn();
 
     vi.mocked(velocityVerletStep).mockReturnValue(makeBodies());
@@ -562,6 +569,7 @@ describe("runSingleStepTransition", () => {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
         trailsRef: trailsRef as never,
+        simStepCounterRef: simStepCounterRef as never,
         maxTrailPointsPerBody: 300,
         setWorld,
       },
@@ -572,7 +580,57 @@ describe("runSingleStepTransition", () => {
     expect(worldRef.current.ejectionCounterById).toEqual({ b: 3 });
     expect(worldRef.current.ejectedBodyId).toBe("b");
     expect(worldRef.current.ejectedBodyIds).toEqual(["b", "c"]);
+    expect(simStepCounterRef.current).toBe(1);
     expect(setWorld).toHaveBeenCalledWith(worldRef.current);
+  });
+
+  it("keeps running trail modulo cadence aligned after multiple manual steps", () => {
+    vi.mocked(evaluateEjection).mockImplementation((world) => ({
+      ejectionCounterById: world.ejectionCounterById,
+      ejectedBodyId: world.ejectedBodyId,
+      ejectedBodyIds: world.ejectedBodyIds,
+      isRunning: world.isRunning,
+    }));
+
+    const worldRef = { current: makeWorld({ isRunning: false, elapsedTime: 0 }) };
+    const paramsRef = { current: makeParams({ dt: 1, speed: 3 }) };
+    const trailsRef = { current: {} };
+    const simStepCounterRef = { current: 0 };
+
+    for (let i = 0; i < 3; ++i) {
+      runSingleStepTransition(
+        {
+          worldRef: worldRef as never,
+          paramsRef: paramsRef as never,
+          trailsRef: trailsRef as never,
+          simStepCounterRef: simStepCounterRef as never,
+          maxTrailPointsPerBody: 300,
+          setWorld: vi.fn(),
+        },
+        (world) => world,
+      );
+    }
+    expect(simStepCounterRef.current).toBe(3);
+
+    const runningWorld = { ...worldRef.current, isRunning: true };
+    const appendTrailPoints = vi.fn((nextTrails: TrailMap, bodies: BodyState[]) => {
+      void bodies;
+      return nextTrails;
+    });
+    const effectiveDt = effectiveSimulationDt(paramsRef.current);
+    const result = advanceRunningWorldStep({
+      currentWorld: runningWorld,
+      currentParams: paramsRef.current,
+      dtReal: 0,
+      accumulator: effectiveDt * 3,
+      trails: {},
+      simStepCounter: simStepCounterRef.current,
+      appendTrailPoints: (nextTrails, bodies) => appendTrailPoints(nextTrails, bodies),
+      applyDissolutionProgress: (world) => world,
+    });
+
+    expect(result.nextSimStepCounter).toBe(6);
+    expect(appendTrailPoints).toHaveBeenCalledTimes(1);
   });
 });
 

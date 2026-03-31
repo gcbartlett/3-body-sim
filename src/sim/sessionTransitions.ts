@@ -144,6 +144,7 @@ export type SingleStepTransitionDeps = {
   worldRef: RefObject<WorldState>;
   paramsRef: RefObject<SimParams>;
   trailsRef: RefObject<TrailMap>;
+  simStepCounterRef: RefObject<number>;
   maxTrailPointsPerBody: number;
   setWorld: Dispatch<SetStateAction<WorldState>>;
 };
@@ -158,6 +159,7 @@ export const runSingleStepTransition = (
     applyDissolutionProgress,
   );
   deps.worldRef.current = nextWorld;
+  ++deps.simStepCounterRef.current;
   deps.setWorld(nextWorld);
   const sampledTrails = appendTrailPointsWithLimit(
     deps.trailsRef.current,
