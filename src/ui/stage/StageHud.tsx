@@ -90,7 +90,12 @@ const PanelToggleButton = memo(function PanelToggleButtonComponent({
     <button
       className="panel-toggle-icon"
       title={panelExpanded ? "Hide panel (maximize canvas)" : "Show panel (restore layout)"}
-      onClick={onTogglePanelExpanded}
+      onClick={(event) => {
+        if (!panelExpanded) {
+          event.currentTarget.blur();
+        }
+        onTogglePanelExpanded();
+      }}
       aria-label={panelExpanded ? "Maximize canvas" : "Restore panel"}
     >
       {panelExpanded ? (
