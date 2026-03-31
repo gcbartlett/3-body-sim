@@ -513,8 +513,9 @@ function App() {
     onResetParams,
     onStartPause,
     onReset,
-    onStep,
-    onStepBack,
+    onFrameAdvance,
+    onMicroStep,
+    onFrameRewind,
     onApplyPreset,
     onGenerateRandomStable,
     onGenerateRandomChaotic,
@@ -548,7 +549,7 @@ function App() {
       onHistoryChanged: syncHistoryMetrics,
     },
   });
-  const canStepBack = historyMetrics.count > 0;
+  const canFrameRewind = historyMetrics.count > 0;
 
   useSimulationHotkeys({
     onEscape: () => setManualMode(false),
@@ -559,9 +560,10 @@ function App() {
     onToggleGrid: () => setShowGrid((prev) => !prev),
     onToggleCenterOfMass: () => setShowCenterOfMass((prev) => !prev),
     onToggleOriginMarker: () => setShowOriginMarker((prev) => !prev),
-    onStepForward: onStep,
-    onStepBack,
-    canStepBack,
+    onFrameAdvance,
+    onMicroStep,
+    onFrameRewind,
+    canFrameRewind,
     onStepAccelerationChange: setStepAcceleration,
   });
 
@@ -576,8 +578,8 @@ function App() {
   const accelerationActive = stepAcceleration.active;
   const accelerationBurst = stepAcceleration.active ? stepAcceleration.burst : 1;
   const accelerationDirection = stepAcceleration.active ? stepAcceleration.direction : null;
-  const hudAccelerationBurst = canStepBack ? accelerationBurst : 1;
-  const hudAccelerationDirection = canStepBack ? accelerationDirection : null;
+  const hudAccelerationBurst = canFrameRewind ? accelerationBurst : 1;
+  const hudAccelerationDirection = canFrameRewind ? accelerationDirection : null;
   const {
     stageHudProps,
     stageControlsProps,
@@ -595,9 +597,10 @@ function App() {
     diagnostics,
     onStartPause,
     onReset,
-    onStep,
-    onStepBack,
-    canStepBack,
+    onFrameAdvance,
+    onMicroStep,
+    onFrameRewind,
+    canFrameRewind,
     accelerationActive,
     accelerationBurst: hudAccelerationBurst,
     accelerationDirection: hudAccelerationDirection,

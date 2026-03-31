@@ -82,6 +82,7 @@ describe("applySimulationFrameResult", () => {
       accumulator: 0.2,
       simStepCounter: 8,
       forceFastZoomInFrames: 6,
+      microStepAccumulatorSimSec: 0,
     });
     expect(accumulatorRef.current).toBe(0.7);
     expect(simStepCounterRef.current).toBe(12);

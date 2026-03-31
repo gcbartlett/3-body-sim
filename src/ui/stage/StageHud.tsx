@@ -11,7 +11,7 @@ type StageHudProps = {
   accelerationBurst: number;
   accelerationDirection: "forward" | "backward" | null;
   isRunning: boolean;
-  canStepBack: boolean;
+  canFrameRewind: boolean;
   panelExpanded: boolean;
   onTogglePanelExpanded: () => void;
 };
@@ -26,13 +26,13 @@ export const StageHud = ({
   accelerationBurst,
   accelerationDirection,
   isRunning,
-  canStepBack,
+  canFrameRewind,
   panelExpanded,
   onTogglePanelExpanded,
 }: StageHudProps) => {
   const showPaused =
     (!isRunning && !accelerationActive) ||
-    (accelerationDirection === "backward" && !canStepBack && !accelerationActive);
+    (accelerationDirection === "backward" && !canFrameRewind && !accelerationActive);
   const signedRate =
     accelerationDirection === "backward" ? `-${Math.abs(speed).toFixed(2)}x` : `+${Math.abs(speed).toFixed(2)}x`;
 
@@ -43,7 +43,7 @@ export const StageHud = ({
           className="hud"
           title={
             `Elapsed simulation time and current simulation rate (dt=${dt.toFixed(4)}).\n` +
-            "Hotkeys: Space start/pause/resume, Right Arrow step, '+' faster, '-' slower,\n" +
+            "Hotkeys: Space start/pause/resume, Right Arrow frame advance, '+' faster, '-' slower,\n" +
             "L cycle lock mode, G toggle grid, C toggle COM, O toggle origin."
           }
         >

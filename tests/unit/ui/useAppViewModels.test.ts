@@ -44,8 +44,8 @@ const diagnostics: DiagnosticsSnapshot = {
 };
 
 describe("useAppViewModels", () => {
-  it("forwards Back-control props from app wiring to StageControls", () => {
-    const onStepBack = vi.fn();
+  it("forwards FrameRewind-control props from app wiring to StageControls", () => {
+    const onFrameRewind = vi.fn();
     const result = useAppViewModels({
       world: makeWorld(),
       params: makeParams(),
@@ -59,9 +59,10 @@ describe("useAppViewModels", () => {
       diagnostics,
       onStartPause: vi.fn(),
       onReset: vi.fn(),
-      onStep: vi.fn(),
-      onStepBack,
-      canStepBack: true,
+      onFrameAdvance: vi.fn(),
+      onMicroStep: vi.fn(),
+      onFrameRewind,
+      canFrameRewind: true,
       accelerationActive: false,
       accelerationBurst: 1,
       accelerationDirection: null,
@@ -74,14 +75,14 @@ describe("useAppViewModels", () => {
       onDiagnosticsOpenChange: vi.fn(),
     });
 
-    expect(result.stageControlsProps.onStepBack).toBe(onStepBack);
-    expect(result.stageControlsProps.canStepBack).toBe(true);
+    expect(result.stageControlsProps.onFrameRewind).toBe(onFrameRewind);
+    expect(result.stageControlsProps.canFrameRewind).toBe(true);
     expect(result.stageHudProps.accelerationBurst).toBe(1);
     expect(result.stageHudProps.accelerationDirection).toBeNull();
   });
 
-  it("forwards disabled Back-control state when canStepBack is false", () => {
-    const onStepBack = vi.fn();
+  it("forwards disabled FrameRewind-control state when canFrameRewind is false", () => {
+    const onFrameRewind = vi.fn();
     const result = useAppViewModels({
       world: makeWorld(),
       params: makeParams(),
@@ -95,9 +96,10 @@ describe("useAppViewModels", () => {
       diagnostics,
       onStartPause: vi.fn(),
       onReset: vi.fn(),
-      onStep: vi.fn(),
-      onStepBack,
-      canStepBack: false,
+      onFrameAdvance: vi.fn(),
+      onMicroStep: vi.fn(),
+      onFrameRewind,
+      canFrameRewind: false,
       accelerationActive: false,
       accelerationBurst: 1,
       accelerationDirection: null,
@@ -110,8 +112,8 @@ describe("useAppViewModels", () => {
       onDiagnosticsOpenChange: vi.fn(),
     });
 
-    expect(result.stageControlsProps.onStepBack).toBe(onStepBack);
-    expect(result.stageControlsProps.canStepBack).toBe(false);
+    expect(result.stageControlsProps.onFrameRewind).toBe(onFrameRewind);
+    expect(result.stageControlsProps.canFrameRewind).toBe(false);
   });
 
   it("skips heavy diagnostics vectors when diagnostics panel is closed", () => {
@@ -128,9 +130,10 @@ describe("useAppViewModels", () => {
       diagnostics,
       onStartPause: vi.fn(),
       onReset: vi.fn(),
-      onStep: vi.fn(),
-      onStepBack: vi.fn(),
-      canStepBack: false,
+      onFrameAdvance: vi.fn(),
+      onMicroStep: vi.fn(),
+      onFrameRewind: vi.fn(),
+      canFrameRewind: false,
       accelerationActive: false,
       accelerationBurst: 1,
       accelerationDirection: null,

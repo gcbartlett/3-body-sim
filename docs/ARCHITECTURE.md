@@ -5,8 +5,11 @@ This document contains the detailed project structure map.
 ## Simulation Notes
 
 - The simulation models point-mass Newtonian gravity with a softened force law for numerical stability at close approaches.
-- World progression is deterministic per step and supports run, pause, single-step forward, and snapshot-based step-back.
-- Manual single-step updates share the same step counter lineage as running-mode stepping so trail sampling cadence remains consistent across pause/step/run transitions.
+- World progression is deterministic per step and supports run, pause, frame-advance, micro-step, and snapshot-based frame rewind.
+- Frame cadence for manual stepping/history uses a one-time refresh-rate estimate (default 60 Hz fallback) and a derived frame quantum in simulated seconds.
+- `Frame Advance` captures one history snapshot per activation and advances until the next frame-quantum boundary is reached or crossed.
+- `Micro Step` advances exactly one integrator step and emits history only when cumulative micro-steps cross frame-quantum boundaries.
+- Manual frame-advance/micro-step updates share the same step counter lineage as running-mode stepping so trail sampling cadence remains consistent across pause/step/run transitions.
 - Session transitions (reset, preset apply, random profile generation) rebuild a consistent stopped world state and baseline diagnostics, clear history/trails, and reset accumulator/timing refs to avoid stale backlog on restart.
 - History depth is user-configurable and intended for precise frame-by-frame rewind workflows.
 - Camera behavior supports unlocked tracking, center-of-mass lock, and origin lock, with manual pan/zoom override.
@@ -205,7 +208,7 @@ src/                                   # Application source code
       styles.ts                        # Diagnostics layout/style constants
     stage/                             # Stage controls, HUD, and hover overlays
       HoverTooltip.tsx                 # Hover tooltip overlay
-      StageControls.tsx                # Run/reset/step controls, alerts, and live history buffer status
+      StageControls.tsx                # Run/reset/frame-advance/micro-step controls, alerts, and live history buffer status
       StageHud.tsx                     # Status strip and panel toggle
     uiPrefsStorage.ts                  # UI open-state persistence helpers
     useAppPersistence.ts               # App-level persistence side effects

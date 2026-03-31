@@ -106,7 +106,7 @@ export const SimulationParametersSection = ({
           onChange={(e) => onParamChange("softening", number(e.target.valueAsNumber))}
         />
       </label>
-      <label title="Maximum number of rewind snapshots kept in memory for step-back history.">
+      <label title="Maximum number of rewind snapshots kept in memory for frame-rewind history.">
         History depth
         <input
           id="history-depth-input"

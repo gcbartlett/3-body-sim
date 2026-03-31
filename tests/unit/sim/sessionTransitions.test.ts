@@ -28,9 +28,11 @@ import {
   buildNewInitialStateTransition,
   buildSingleStepTransition,
   buildStartPauseTransition,
-  runSingleStepWithHistoryTransition,
+  runFrameAdvanceWithHistoryTransition,
+  runFrameRewindTransition,
+  runMicroStepWithHistoryTransition,
+  normalizeMicroStepAccumulator,
   runSingleStepTransition,
-  runStepBackTransition,
   runStartPauseTransition,
 } from "~/src/sim/sessionTransitions";
 import {
@@ -133,6 +135,7 @@ describe("applyNewInitialStateTransition", () => {
         accumulator: 1,
         simStepCounter: 2,
         forceFastZoomInFrames: 3,
+        microStepAccumulatorSimSec: 0,
       },
     ]);
     const setWorld = vi.fn();
@@ -146,6 +149,7 @@ describe("applyNewInitialStateTransition", () => {
         lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: { current: 0 } as never,
         setWorld,
         setBaselineDiagnostics,
       },
@@ -182,6 +186,7 @@ describe("applyNewInitialStateTransition", () => {
         lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: { current: 0.3 } as never,
         setWorld: vi.fn(),
         setBaselineDiagnostics: vi.fn(),
       },
@@ -209,6 +214,7 @@ describe("applyNewInitialStateTransition", () => {
         lastTimeRef: lastTimeRef as never,
         simStepCounterRef: simStepCounterRef as never,
         historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: { current: 0.2 } as never,
         setWorld: vi.fn(),
         setBaselineDiagnostics: vi.fn(),
       },
@@ -221,7 +227,7 @@ describe("applyNewInitialStateTransition", () => {
   });
 });
 
-describe("runSingleStepWithHistoryTransition", () => {
+describe("runFrameAdvanceWithHistoryTransition", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(velocityVerletStep).mockImplementation((bodies) => bodies.map((body) => ({ ...body })));
@@ -235,17 +241,18 @@ describe("runSingleStepWithHistoryTransition", () => {
     vi.mocked(fadeAndPruneTrails).mockReturnValue({});
   });
 
-  it("captures a snapshot before applying single-step transition", () => {
+  it("captures a snapshot before applying frame-advance transition", () => {
     const worldRef = { current: makeWorld({ elapsedTime: 2 }) };
     const paramsRef = { current: makeParams({ dt: 0.5 }) };
     const trailsRef = { current: {} };
     const accumulatorRef = { current: 0.33 };
     const simStepCounterRef = { current: 9 };
     const forceFastZoomInFramesRef = { current: 7 };
+    const microStepAccumulatorSimSecRef = { current: 0.004 };
     const historyRef = makeHistoryRef([], 4);
     const setWorld = vi.fn();
 
-    runSingleStepWithHistoryTransition(
+    runFrameAdvanceWithHistoryTransition(
       {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
@@ -253,6 +260,8 @@ describe("runSingleStepWithHistoryTransition", () => {
         accumulatorRef: accumulatorRef as never,
         simStepCounterRef: simStepCounterRef as never,
         forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
+        microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
+        frameQuantumSimSec: 0.02,
         historyRef: historyRef as never,
         setWorld,
       },
@@ -265,9 +274,112 @@ describe("runSingleStepWithHistoryTransition", () => {
       accumulator: 0.33,
       simStepCounter: 9,
       forceFastZoomInFrames: 7,
+      microStepAccumulatorSimSec: 0.004,
     });
     expect(simStepCounterRef.current).toBe(10);
     expect(setWorld).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("frame/micro-step cadence transitions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(velocityVerletStep).mockImplementation((bodies) => bodies.map((body) => ({ ...body })));
+    vi.mocked(evaluateEjection).mockImplementation((world) => ({
+      ejectionCounterById: world.ejectionCounterById,
+      ejectedBodyId: world.ejectedBodyId,
+      ejectedBodyIds: world.ejectedBodyIds,
+      isRunning: false,
+    }));
+    vi.mocked(appendTrailPointsWithLimit).mockReturnValue({});
+    vi.mocked(fadeAndPruneTrails).mockReturnValue({});
+  });
+
+  it("frame-advance writes one snapshot and advances until the next frame boundary crossing", () => {
+    const worldRef = { current: makeWorld({ elapsedTime: 0 }) };
+    const paramsRef = { current: makeParams({ dt: 0.005, speed: 1 }) };
+    const historyRef = makeHistoryRef([], 50);
+    const simStepCounterRef = { current: 0 };
+    const microStepAccumulatorSimSecRef = { current: 0.003 };
+
+    runFrameAdvanceWithHistoryTransition(
+      {
+        worldRef: worldRef as never,
+        paramsRef: paramsRef as never,
+        trailsRef: { current: {} } as never,
+        accumulatorRef: { current: 0 } as never,
+        simStepCounterRef: simStepCounterRef as never,
+        forceFastZoomInFramesRef: { current: 0 } as never,
+        historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
+        frameQuantumSimSec: 0.012,
+        setWorld: vi.fn(),
+      },
+      (world) => world,
+    );
+
+    expect(getHistorySnapshots(historyRef.current)).toHaveLength(1);
+    expect(simStepCounterRef.current).toBe(2);
+    expect(worldRef.current.elapsedTime).toBeCloseTo(0.01, 8);
+    expect(microStepAccumulatorSimSecRef.current).toBeCloseTo(0.001, 8);
+  });
+
+  it("micro-step does not write history before frame boundary crossing", () => {
+    const worldRef = { current: makeWorld({ elapsedTime: 0 }) };
+    const paramsRef = { current: makeParams({ dt: 0.005, speed: 1 }) };
+    const historyRef = makeHistoryRef([], 50);
+    const microStepAccumulatorSimSecRef = { current: 0.003 };
+
+    runMicroStepWithHistoryTransition(
+      {
+        worldRef: worldRef as never,
+        paramsRef: paramsRef as never,
+        trailsRef: { current: {} } as never,
+        accumulatorRef: { current: 0 } as never,
+        simStepCounterRef: { current: 0 } as never,
+        forceFastZoomInFramesRef: { current: 0 } as never,
+        historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
+        frameQuantumSimSec: 0.02,
+        setWorld: vi.fn(),
+      },
+      (world) => world,
+    );
+
+    expect(getHistorySnapshots(historyRef.current)).toEqual([]);
+    expect(microStepAccumulatorSimSecRef.current).toBeCloseTo(0.008, 8);
+  });
+
+  it("micro-step writes exactly one snapshot when crossing a frame boundary", () => {
+    const worldRef = { current: makeWorld({ elapsedTime: 0 }) };
+    const paramsRef = { current: makeParams({ dt: 0.005, speed: 1 }) };
+    const historyRef = makeHistoryRef([], 50);
+    const microStepAccumulatorSimSecRef = { current: 0.018 };
+
+    runMicroStepWithHistoryTransition(
+      {
+        worldRef: worldRef as never,
+        paramsRef: paramsRef as never,
+        trailsRef: { current: {} } as never,
+        accumulatorRef: { current: 0 } as never,
+        simStepCounterRef: { current: 11 } as never,
+        forceFastZoomInFramesRef: { current: 4 } as never,
+        historyRef: historyRef as never,
+        microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
+        frameQuantumSimSec: 0.02,
+        setWorld: vi.fn(),
+      },
+      (world) => world,
+    );
+
+    const snapshots = getHistorySnapshots(historyRef.current);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].simStepCounter).toBe(11);
+    expect(microStepAccumulatorSimSecRef.current).toBeCloseTo(0.003, 8);
+  });
+
+  it("normalizes frame accumulator values into the current frame quantum", () => {
+    expect(normalizeMicroStepAccumulator(0.045, 0.02)).toBeCloseTo(0.005, 8);
   });
 });
 
@@ -634,7 +746,7 @@ describe("runSingleStepTransition", () => {
   });
 });
 
-describe("runStepBackTransition", () => {
+describe("runFrameRewindTransition", () => {
   beforeEach(() => {
     vi.mocked(fadeAndPruneTrails).mockImplementation((trails) => trails);
   });
@@ -645,13 +757,14 @@ describe("runStepBackTransition", () => {
     const accumulatorRef = { current: 2 };
     const simStepCounterRef = { current: 3 };
     const forceFastZoomInFramesRef = { current: 4 };
+    const microStepAccumulatorSimSecRef = { current: 0.5 };
     const trailsRef = { current: { a: [{ x: 1, y: 1, life: 0.9 }] } };
     const lastTimeRef = { current: 99 };
     const hoverLastUpdateTimeRef = { current: 88 };
     const historyRef = makeHistoryRef();
     const setWorld = vi.fn();
 
-    const didStepBack = runStepBackTransition({
+    const didFrameRewind = runFrameRewindTransition({
       worldRef: worldRef as never,
       paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
@@ -661,12 +774,14 @@ describe("runStepBackTransition", () => {
       lastTimeRef: lastTimeRef as never,
       hoverLastUpdateTimeRef: hoverLastUpdateTimeRef as never,
       historyRef: historyRef as never,
+      microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
       setWorld,
     });
 
-    expect(didStepBack).toBe(false);
+    expect(didFrameRewind).toBe(false);
     expect(setWorld).not.toHaveBeenCalled();
     expect(worldRef.current.elapsedTime).toBe(10);
+    expect(microStepAccumulatorSimSecRef.current).toBe(0.5);
   });
 
   it("restores snapshot atomically, rebuilds trails, and resets timing refs", () => {
@@ -683,6 +798,7 @@ describe("runStepBackTransition", () => {
         accumulator: 0.75,
         simStepCounter: 21,
         forceFastZoomInFrames: 11,
+        microStepAccumulatorSimSec: 0.015,
       },
     ]);
     const worldRef = { current: makeWorld({ elapsedTime: 99, isRunning: true }) };
@@ -690,12 +806,13 @@ describe("runStepBackTransition", () => {
     const accumulatorRef = { current: 0 };
     const simStepCounterRef = { current: 0 };
     const forceFastZoomInFramesRef = { current: 0 };
+    const microStepAccumulatorSimSecRef = { current: 0 };
     const trailsRef = { current: { a: [{ x: 5, y: 6, life: 0.4 }] } };
     const lastTimeRef = { current: 5000 };
     const hoverLastUpdateTimeRef = { current: 4000 };
     const setWorld = vi.fn();
 
-    const didStepBack = runStepBackTransition({
+    const didFrameRewind = runFrameRewindTransition({
       worldRef: worldRef as never,
       paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
@@ -705,16 +822,18 @@ describe("runStepBackTransition", () => {
       lastTimeRef: lastTimeRef as never,
       hoverLastUpdateTimeRef: hoverLastUpdateTimeRef as never,
       historyRef: historyRef as never,
+      microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
       setWorld,
     });
 
-    expect(didStepBack).toBe(true);
+    expect(didFrameRewind).toBe(true);
     expect(getHistorySnapshots(historyRef.current)).toEqual([]);
     expect(worldRef.current).toEqual({ ...snapshotWorld, isRunning: false });
     expect(worldRef.current).not.toBe(snapshotWorld);
     expect(accumulatorRef.current).toBe(0.75);
     expect(simStepCounterRef.current).toBe(21);
     expect(forceFastZoomInFramesRef.current).toBe(11);
+    expect(microStepAccumulatorSimSecRef.current).toBe(0.015);
     expect(trailsRef.current).toEqual({
       a: [{ x: snapshotWorld.bodies[0].position.x, y: snapshotWorld.bodies[0].position.y, life: 1 }],
       b: [{ x: snapshotWorld.bodies[1].position.x, y: snapshotWorld.bodies[1].position.y, life: 1 }],
@@ -752,10 +871,11 @@ describe("runStepBackTransition", () => {
     const accumulatorRef = { current: 0.4 };
     const simStepCounterRef = { current: 10 };
     const forceFastZoomInFramesRef = { current: 5 };
+    const microStepAccumulatorSimSecRef = { current: 0.007 };
     const historyRef = makeHistoryRef();
     const setWorld = vi.fn();
 
-    runSingleStepWithHistoryTransition(
+    runFrameAdvanceWithHistoryTransition(
       {
         worldRef: worldRef as never,
         paramsRef: paramsRef as never,
@@ -763,13 +883,15 @@ describe("runStepBackTransition", () => {
         accumulatorRef: accumulatorRef as never,
         simStepCounterRef: simStepCounterRef as never,
         forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
+        microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
+        frameQuantumSimSec: 0.02,
         historyRef: historyRef as never,
         setWorld,
       },
       (world) => world,
     );
 
-    const didStepBack = runStepBackTransition({
+    const didFrameRewind = runFrameRewindTransition({
       worldRef: worldRef as never,
       paramsRef: paramsRef as never,
       accumulatorRef: accumulatorRef as never,
@@ -779,14 +901,16 @@ describe("runStepBackTransition", () => {
       lastTimeRef: { current: 100 } as never,
       hoverLastUpdateTimeRef: { current: 200 } as never,
       historyRef: historyRef as never,
+      microStepAccumulatorSimSecRef: microStepAccumulatorSimSecRef as never,
       setWorld,
     });
 
-    expect(didStepBack).toBe(true);
+    expect(didFrameRewind).toBe(true);
     expect(worldRef.current).toEqual({ ...startingWorld, isRunning: false });
     expect(accumulatorRef.current).toBe(0.4);
     expect(simStepCounterRef.current).toBe(10);
     expect(forceFastZoomInFramesRef.current).toBe(5);
+    expect(microStepAccumulatorSimSecRef.current).toBe(0.007);
     expect(trailsRef.current).toEqual({
       a: [{ x: startingWorld.bodies[0].position.x, y: startingWorld.bodies[0].position.y, life: 1 }],
       b: [{ x: startingWorld.bodies[1].position.x, y: startingWorld.bodies[1].position.y, life: 1 }],

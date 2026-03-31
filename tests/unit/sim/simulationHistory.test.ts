@@ -97,6 +97,7 @@ describe("captureSnapshot", () => {
     expect(snapshot.accumulator).toBe(0.75);
     expect(snapshot.simStepCounter).toBe(25);
     expect(snapshot.forceFastZoomInFrames).toBe(8);
+    expect(snapshot.microStepAccumulatorSimSec).toBe(0);
 
     world.bodies[0].velocity.y = 123;
     expect(snapshot.world.bodies[0].velocity.y).toBe(4);
@@ -175,6 +176,7 @@ describe("restoreSnapshot", () => {
     expect(restored.accumulator).toBe(1.25);
     expect(restored.simStepCounter).toBe(40);
     expect(restored.forceFastZoomInFrames).toBe(7);
+    expect(restored.microStepAccumulatorSimSec).toBe(0);
   });
 
   it("does not alias restored world to the stored snapshot and keeps snapshot unchanged", () => {

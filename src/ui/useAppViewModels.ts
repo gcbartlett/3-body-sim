@@ -27,9 +27,10 @@ type UseAppViewModelsInput = {
   diagnostics: DiagnosticsSnapshot;
   onStartPause: () => void;
   onReset: () => void;
-  onStep: () => void;
-  onStepBack: () => void;
-  canStepBack: boolean;
+  onFrameAdvance: () => void;
+  onMicroStep: () => void;
+  onFrameRewind: () => void;
+  canFrameRewind: boolean;
   accelerationActive: boolean;
   accelerationBurst: number;
   accelerationDirection: "forward" | "backward" | null;
@@ -127,9 +128,10 @@ export const useAppViewModels = ({
   diagnostics,
   onStartPause,
   onReset,
-  onStep,
-  onStepBack,
-  canStepBack,
+  onFrameAdvance,
+  onMicroStep,
+  onFrameRewind,
+  canFrameRewind,
   accelerationActive,
   accelerationBurst,
   accelerationDirection,
@@ -173,7 +175,7 @@ export const useAppViewModels = ({
       accelerationBurst,
       accelerationDirection,
       isRunning: world.isRunning,
-      canStepBack,
+      canFrameRewind,
       panelExpanded,
       onTogglePanelExpanded,
     },
@@ -182,9 +184,10 @@ export const useAppViewModels = ({
       runButtonTooltip: stageViewModel.runButtonTooltip,
       onStartPause,
       onReset,
-      onStep,
-      onStepBack,
-      canStepBack,
+      onFrameAdvance,
+      onMicroStep,
+      onFrameRewind,
+      canFrameRewind,
       historySnapshotCount,
       historyMaxSteps,
       historyEstimatedBytes,

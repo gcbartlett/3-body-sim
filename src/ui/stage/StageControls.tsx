@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, type PointerEvent } from "react";
 import {
   HOLD_ACCELERATION_TICK_MS,
+  HOLD_REPEAT_DELAY_MS,
   IDLE_STEP_ACCELERATION,
+  MICRO_STEP_REPEAT_INTERVAL_MS,
   repeatBurstForHoldDuration,
   type StepAccelerationDirection,
   type StepAccelerationState,
@@ -13,9 +15,10 @@ type StageControlsProps = {
   runButtonTooltip: string;
   onStartPause: () => void;
   onReset: () => void;
-  onStep: () => void;
-  onStepBack: () => void;
-  canStepBack: boolean;
+  onFrameAdvance: () => void;
+  onMicroStep: () => void;
+  onFrameRewind: () => void;
+  canFrameRewind: boolean;
   historySnapshotCount: number;
   historyMaxSteps: number;
   historyEstimatedBytes: number;
@@ -27,10 +30,16 @@ type StageControlsProps = {
 
 type HoldStopReason = "pointer-up" | "pointer-leave" | "pointer-cancel" | "cleanup";
 
-const BACK_BUTTON_TOOLTIP =
-  "Move simulation back by one frame.\n" + "Hold to accelerate.\n" + "Hotkey: Left Arrow.";
-const STEP_BUTTON_TOOLTIP =
-  "Move simulation forward by one frame.\n" + "Hold to accelerate.\n" + "Hotkey: Right Arrow.";
+const FRAME_REWIND_BUTTON_TOOLTIP =
+  "Rewind simulation to the previous frame boundary.\n" +
+  "Hold to accelerate.\n" +
+  "Hotkey: Left Arrow.";
+const FRAME_ADVANCE_BUTTON_TOOLTIP =
+  "Advance simulation to the next frame boundary.\n" +
+  "Hold to accelerate.\n" +
+  "Hotkey: Right Arrow.";
+const MICRO_STEP_BUTTON_TOOLTIP =
+  "Advance simulation by one micro-step.\n" + "Hold to repeat.\n" + "Hotkey: Ctrl + Right Arrow.";
 
 export const burstCountForPointerHold = (holdDurationMs: number): number =>
   repeatBurstForHoldDuration(holdDurationMs);
@@ -56,12 +65,19 @@ const formatEstimatedMemory = (bytes: number): string => {
 
 const BackIcon = () => (
   <svg className="stage-control-svg" viewBox="0 0 24 24" aria-hidden="true">
-    <line x1="18" y1="5.5" x2="18" y2="18.5" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
-    <polygon points="14,6 6,12 14,18" fill="currentColor" />
+    <line x1="6.1" y1="5.2" x2="6.1" y2="18.8" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+    <polygon points="18.2,4.4 7.2,12 18.2,19.6" fill="currentColor" />
   </svg>
 );
 
 const StepIcon = () => (
+  <svg className="stage-control-svg" viewBox="0 0 24 24" aria-hidden="true">
+    <polygon points="5.8,4.4 16.8,12 5.8,19.6" fill="currentColor" />
+    <line x1="17.9" y1="5.2" x2="17.9" y2="18.8" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+  </svg>
+);
+
+const MicroStepIcon = () => (
   <svg className="stage-control-svg" viewBox="0 0 24 24" aria-hidden="true">
     <polygon points="10,6 18,12 10,18" fill="currentColor" />
     <line x1="6" y1="5.5" x2="6" y2="18.5" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
@@ -108,9 +124,10 @@ type StageControlButtonsProps = Pick<
   | "runButtonTooltip"
   | "onStartPause"
   | "onReset"
-  | "onStep"
-  | "onStepBack"
-  | "canStepBack"
+  | "onFrameAdvance"
+  | "onMicroStep"
+  | "onFrameRewind"
+  | "canFrameRewind"
   | "onStepAccelerationChange"
 >;
 
@@ -119,21 +136,25 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
   runButtonTooltip,
   onStartPause,
   onReset,
-  onStep,
-  onStepBack,
-  canStepBack,
+  onFrameAdvance,
+  onMicroStep,
+  onFrameRewind,
+  canFrameRewind,
   onStepAccelerationChange,
 }: StageControlButtonsProps) {
   const holdIntervalIdRef = useRef<number | null>(null);
   const holdStartedAtRef = useRef<number | null>(null);
   const holdActionRef = useRef<(() => void) | null>(null);
   const holdRequiresBackGuardRef = useRef(false);
+  const microStepHoldDelayTimeoutIdRef = useRef<number | null>(null);
+  const microStepHoldIntervalIdRef = useRef<number | null>(null);
+  const microStepHoldActiveRef = useRef(false);
   const suppressNextClickRef = useRef(false);
-  const canStepBackRef = useRef(canStepBack);
+  const canFrameRewindRef = useRef(canFrameRewind);
 
   useEffect(() => {
-    canStepBackRef.current = canStepBack;
-  }, [canStepBack]);
+    canFrameRewindRef.current = canFrameRewind;
+  }, [canFrameRewind]);
 
   const stopHold = (reason: HoldStopReason) => {
     if (holdIntervalIdRef.current !== null) {
@@ -149,6 +170,21 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
     onStepAccelerationChange?.(IDLE_STEP_ACCELERATION);
   };
 
+  const stopMicroStepHold = (reason: HoldStopReason) => {
+    if (microStepHoldDelayTimeoutIdRef.current !== null) {
+      window.clearTimeout(microStepHoldDelayTimeoutIdRef.current);
+      microStepHoldDelayTimeoutIdRef.current = null;
+    }
+    if (microStepHoldIntervalIdRef.current !== null) {
+      window.clearInterval(microStepHoldIntervalIdRef.current);
+      microStepHoldIntervalIdRef.current = null;
+    }
+    microStepHoldActiveRef.current = false;
+    if (!shouldKeepClickSuppressionAfterStop(reason)) {
+      suppressNextClickRef.current = false;
+    }
+  };
+
   useEffect(
     () => () => {
       if (holdIntervalIdRef.current !== null) {
@@ -158,6 +194,15 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
       holdStartedAtRef.current = null;
       holdActionRef.current = null;
       holdRequiresBackGuardRef.current = false;
+      if (microStepHoldDelayTimeoutIdRef.current !== null) {
+        window.clearTimeout(microStepHoldDelayTimeoutIdRef.current);
+        microStepHoldDelayTimeoutIdRef.current = null;
+      }
+      if (microStepHoldIntervalIdRef.current !== null) {
+        window.clearInterval(microStepHoldIntervalIdRef.current);
+        microStepHoldIntervalIdRef.current = null;
+      }
+      microStepHoldActiveRef.current = false;
       suppressNextClickRef.current = false;
       onStepAccelerationChange?.(IDLE_STEP_ACCELERATION);
     },
@@ -172,11 +217,12 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
 
   const startHold = (action: () => void, direction: StepAccelerationDirection) => {
     const requiresBackGuard = direction === "backward";
-    if (requiresBackGuard && !canStepBackRef.current) {
+    if (requiresBackGuard && !canFrameRewindRef.current) {
       return;
     }
 
     stopHold("cleanup");
+    stopMicroStepHold("cleanup");
     suppressNextClickRef.current = true;
     holdStartedAtRef.current = performance.now();
     holdActionRef.current = action;
@@ -194,7 +240,7 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
       if (!activeAction || holdStartedAtRef.current === null) {
         return;
       }
-      if (holdRequiresBackGuardRef.current && !canStepBackRef.current) {
+      if (holdRequiresBackGuardRef.current && !canFrameRewindRef.current) {
         stopHold("cleanup");
         return;
       }
@@ -213,34 +259,73 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
     }, HOLD_ACCELERATION_TICK_MS);
   };
 
-  const handleStepBackClick = () => {
+  const startMicroStepHold = () => {
+    if (microStepHoldActiveRef.current) {
+      return;
+    }
+    stopHold("cleanup");
+    stopMicroStepHold("cleanup");
+    suppressNextClickRef.current = true;
+    microStepHoldActiveRef.current = true;
+    onMicroStep();
+    microStepHoldDelayTimeoutIdRef.current = window.setTimeout(() => {
+      microStepHoldDelayTimeoutIdRef.current = null;
+      if (!microStepHoldActiveRef.current) {
+        return;
+      }
+      onMicroStep();
+      microStepHoldIntervalIdRef.current = window.setInterval(() => {
+        if (!microStepHoldActiveRef.current) {
+          return;
+        }
+        onMicroStep();
+      }, MICRO_STEP_REPEAT_INTERVAL_MS);
+    }, HOLD_REPEAT_DELAY_MS);
+  };
+
+  const handleFrameRewindClick = () => {
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false;
       return;
     }
-    onStepBack();
+    onFrameRewind();
   };
 
-  const handleStepClick = () => {
+  const handleFrameAdvanceClick = () => {
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false;
       return;
     }
-    onStep();
+    onFrameAdvance();
   };
 
-  const handlePointerDownBack = (event: PointerEvent<HTMLButtonElement>) => {
+  const handleMicroStepClick = () => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    onMicroStep();
+  };
+
+  const handlePointerDownFrameRewind = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) {
       return;
     }
-    startHold(onStepBack, "backward");
+    startHold(onFrameRewind, "backward");
   };
 
-  const handlePointerDownStep = (event: PointerEvent<HTMLButtonElement>) => {
+  const handlePointerDownFrameAdvance = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) {
       return;
     }
-    startHold(onStep, "forward");
+    startHold(onFrameAdvance, "forward");
+  };
+
+  const handlePointerDownMicroStep = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+    startMicroStepHold();
   };
 
   const runIcon = runButtonLabel === "Pause" ? <PauseIcon /> : <PlayIcon />;
@@ -249,21 +334,21 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
   return (
     <div className="button-row">
       <button
-        onClick={handleStepBackClick}
-        onPointerDown={handlePointerDownBack}
+        onClick={handleFrameRewindClick}
+        onPointerDown={handlePointerDownFrameRewind}
         onPointerUp={(event) => {
           stopHold("pointer-up");
           blurStageControlButtonOnPointerUp(event);
         }}
         onPointerLeave={() => stopHold("pointer-leave")}
         onPointerCancel={() => stopHold("pointer-cancel")}
-        disabled={!canStepBack}
-        title={BACK_BUTTON_TOOLTIP}
+        disabled={!canFrameRewind}
+        title={FRAME_REWIND_BUTTON_TOOLTIP}
       >
         <span className="stage-control-icon">
           <BackIcon />
         </span>
-        <span className="stage-control-label">BACK</span>
+        <span className="stage-control-label">REW</span>
       </button>
       <button
         onClick={onStartPause}
@@ -274,18 +359,34 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
         <span className="stage-control-label">{runLabel}</span>
       </button>
       <button
-        onClick={handleStepClick}
-        onPointerDown={handlePointerDownStep}
+        onClick={handleFrameAdvanceClick}
+        onPointerDown={handlePointerDownFrameAdvance}
         onPointerUp={(event) => {
           stopHold("pointer-up");
           blurStageControlButtonOnPointerUp(event);
         }}
         onPointerLeave={() => stopHold("pointer-leave")}
         onPointerCancel={() => stopHold("pointer-cancel")}
-        title={STEP_BUTTON_TOOLTIP}
+        title={FRAME_ADVANCE_BUTTON_TOOLTIP}
       >
         <span className="stage-control-icon">
           <StepIcon />
+        </span>
+        <span className="stage-control-label">FWD</span>
+      </button>
+      <button
+        onClick={handleMicroStepClick}
+        onPointerDown={handlePointerDownMicroStep}
+        onPointerUp={(event) => {
+          stopMicroStepHold("pointer-up");
+          blurStageControlButtonOnPointerUp(event);
+        }}
+        onPointerLeave={() => stopMicroStepHold("pointer-leave")}
+        onPointerCancel={() => stopMicroStepHold("pointer-cancel")}
+        title={MICRO_STEP_BUTTON_TOOLTIP}
+      >
+        <span className="stage-control-icon">
+          <MicroStepIcon />
         </span>
         <span className="stage-control-label">STEP</span>
       </button>
@@ -362,9 +463,10 @@ const StageControlsComponent = ({
   runButtonTooltip,
   onStartPause,
   onReset,
-  onStep,
-  onStepBack,
-  canStepBack,
+  onFrameAdvance,
+  onMicroStep,
+  onFrameRewind,
+  canFrameRewind,
   historySnapshotCount,
   historyMaxSteps,
   historyEstimatedBytes,
@@ -375,8 +477,9 @@ const StageControlsComponent = ({
 }: StageControlsProps) => {
   const onStartPauseStable = useStableCallback(onStartPause);
   const onResetStable = useStableCallback(onReset);
-  const onStepStable = useStableCallback(onStep);
-  const onStepBackStable = useStableCallback(onStepBack);
+  const onFrameAdvanceStable = useStableCallback(onFrameAdvance);
+  const onMicroStepStable = useStableCallback(onMicroStep);
+  const onFrameRewindStable = useStableCallback(onFrameRewind);
 
   return (
     <div className="stage-controls">
@@ -385,9 +488,10 @@ const StageControlsComponent = ({
         runButtonTooltip={runButtonTooltip}
         onStartPause={onStartPauseStable}
         onReset={onResetStable}
-        onStep={onStepStable}
-        onStepBack={onStepBackStable}
-        canStepBack={canStepBack}
+        onFrameAdvance={onFrameAdvanceStable}
+        onMicroStep={onMicroStepStable}
+        onFrameRewind={onFrameRewindStable}
+        canFrameRewind={canFrameRewind}
         onStepAccelerationChange={onStepAccelerationChange}
       />
       <StageHistoryLive

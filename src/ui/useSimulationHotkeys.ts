@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import {
   HOLD_ACCELERATION_TICK_MS,
+  HOLD_REPEAT_DELAY_MS,
   IDLE_STEP_ACCELERATION,
+  MICRO_STEP_REPEAT_INTERVAL_MS,
   repeatBurstForHoldDuration,
   type StepAccelerationDirection,
   type StepAccelerationState,
@@ -16,9 +18,10 @@ type UseSimulationHotkeysParams = {
   onToggleGrid: () => void;
   onToggleCenterOfMass: () => void;
   onToggleOriginMarker: () => void;
-  onStepForward: () => void;
-  onStepBack: () => void;
-  canStepBack: boolean;
+  onFrameAdvance: () => void;
+  onMicroStep: () => void;
+  onFrameRewind: () => void;
+  canFrameRewind: boolean;
   onStepAccelerationChange?: (next: StepAccelerationState) => void;
 };
 
@@ -60,20 +63,28 @@ export const shouldIncreaseRateFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
 export const shouldDecreaseRateFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
   e.key === "-" || e.key === "_" || e.code === "NumpadSubtract";
 
-export const shouldStepForwardFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
+export const shouldFrameAdvanceFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
   e.key === "ArrowRight";
 
-export const shouldStepBackFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
+export const shouldFrameRewindFromHotkey = (e: KeyboardHotkeyEvent): boolean =>
   e.key === "ArrowLeft";
 
-type HotkeyHandlers = Omit<UseSimulationHotkeysParams, "canStepBack">;
+export const shouldMicroStepFromHotkey = (
+  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "repeat">,
+): boolean => e.key === "ArrowRight" && e.ctrlKey && !e.metaKey && !e.altKey;
 
-type StepBackBurstInput = {
+export const shouldStopMicroStepHoldOnKeyUp = (
+  e: Pick<KeyboardEvent, "key">,
+): boolean => e.key === "ArrowRight" || e.key === "Control";
+
+type HotkeyHandlers = Omit<UseSimulationHotkeysParams, "canFrameRewind">;
+
+type FrameRewindBurstInput = {
   repeat: boolean;
   holdDurationMs: number;
 };
 
-export const stepBackBurstForHold = ({ repeat, holdDurationMs }: StepBackBurstInput): number => {
+export const frameRewindBurstForHold = ({ repeat, holdDurationMs }: FrameRewindBurstInput): number => {
   if (!repeat) {
     return 1;
   }
@@ -81,15 +92,15 @@ export const stepBackBurstForHold = ({ repeat, holdDurationMs }: StepBackBurstIn
 };
 
 type DispatchSimulationHotkeyOptions = {
-  canStepBack: boolean;
-  stepForwardBurst?: number;
-  stepBackBurst?: number;
+  canFrameRewind: boolean;
+  frameAdvanceBurst?: number;
+  frameRewindBurst?: number;
 };
 
 export const dispatchSimulationHotkeyAction = (
   e: Pick<KeyboardEvent, "key" | "code" | "repeat" | "preventDefault">,
   handlers: HotkeyHandlers,
-  { canStepBack, stepForwardBurst = 1, stepBackBurst = 1 }: DispatchSimulationHotkeyOptions,
+  { canFrameRewind, frameAdvanceBurst = 1, frameRewindBurst = 1 }: DispatchSimulationHotkeyOptions,
 ): void => {
   if (shouldIncreaseRateFromHotkey(e)) {
     e.preventDefault();
@@ -126,17 +137,17 @@ export const dispatchSimulationHotkeyAction = (
     handlers.onToggleOriginMarker();
     return;
   }
-  if (shouldStepForwardFromHotkey(e)) {
+  if (shouldFrameAdvanceFromHotkey(e)) {
     e.preventDefault();
-    for (let i = 0; i < stepForwardBurst; ++i) {
-      handlers.onStepForward();
+    for (let i = 0; i < frameAdvanceBurst; ++i) {
+      handlers.onFrameAdvance();
     }
     return;
   }
-  if (canStepBack && shouldStepBackFromHotkey(e)) {
+  if (canFrameRewind && shouldFrameRewindFromHotkey(e)) {
     e.preventDefault();
-    for (let i = 0; i < stepBackBurst; ++i) {
-      handlers.onStepBack();
+    for (let i = 0; i < frameRewindBurst; ++i) {
+      handlers.onFrameRewind();
     }
   }
 };
@@ -150,24 +161,28 @@ export const useSimulationHotkeys = ({
   onToggleGrid,
   onToggleCenterOfMass,
   onToggleOriginMarker,
-  onStepForward,
-  onStepBack,
-  canStepBack,
+  onFrameAdvance,
+  onMicroStep,
+  onFrameRewind,
+  canFrameRewind,
   onStepAccelerationChange,
 }: UseSimulationHotkeysParams) => {
   const holdStartedAtRef = useRef<number | null>(null);
   const holdIntervalIdRef = useRef<number | null>(null);
   const activeDirectionRef = useRef<StepAccelerationDirection | null>(null);
+  const microStepHoldDelayTimeoutIdRef = useRef<number | null>(null);
+  const microStepHoldIntervalIdRef = useRef<number | null>(null);
+  const microStepHoldActiveRef = useRef(false);
 
   const runBurstStep = useEffectEvent((direction: StepAccelerationDirection, burst: number) => {
     if (direction === "forward") {
       for (let i = 0; i < burst; ++i) {
-        onStepForward();
+        onFrameAdvance();
       }
       return;
     }
     for (let i = 0; i < burst; ++i) {
-      onStepBack();
+      onFrameRewind();
     }
   });
 
@@ -185,8 +200,41 @@ export const useSimulationHotkeys = ({
     emitAcceleration(IDLE_STEP_ACCELERATION);
   });
 
+  const stopMicroStepHold = useEffectEvent(() => {
+    if (microStepHoldDelayTimeoutIdRef.current !== null) {
+      window.clearTimeout(microStepHoldDelayTimeoutIdRef.current);
+      microStepHoldDelayTimeoutIdRef.current = null;
+    }
+    if (microStepHoldIntervalIdRef.current !== null) {
+      window.clearInterval(microStepHoldIntervalIdRef.current);
+      microStepHoldIntervalIdRef.current = null;
+    }
+    microStepHoldActiveRef.current = false;
+  });
+
+  const startMicroStepHold = useEffectEvent(() => {
+    if (microStepHoldActiveRef.current) {
+      return;
+    }
+    microStepHoldActiveRef.current = true;
+    onMicroStep();
+    microStepHoldDelayTimeoutIdRef.current = window.setTimeout(() => {
+      microStepHoldDelayTimeoutIdRef.current = null;
+      if (!microStepHoldActiveRef.current) {
+        return;
+      }
+      onMicroStep();
+      microStepHoldIntervalIdRef.current = window.setInterval(() => {
+        if (!microStepHoldActiveRef.current) {
+          return;
+        }
+        onMicroStep();
+      }, MICRO_STEP_REPEAT_INTERVAL_MS);
+    }, HOLD_REPEAT_DELAY_MS);
+  });
+
   const startStepHold = useEffectEvent((direction: StepAccelerationDirection) => {
-    if (direction === "backward" && !canStepBack) {
+    if (direction === "backward" && !canFrameRewind) {
       return;
     }
     if (activeDirectionRef.current === direction) {
@@ -208,7 +256,7 @@ export const useSimulationHotkeys = ({
       if (activeDirectionRef.current !== direction || holdStartedAtRef.current === null) {
         return;
       }
-      if (direction === "backward" && !canStepBack) {
+      if (direction === "backward" && !canFrameRewind) {
         stopStepHold();
         return;
       }
@@ -228,10 +276,6 @@ export const useSimulationHotkeys = ({
   });
 
   const onKeyDownEvent = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) {
-      return;
-    }
-
     const target = e.target as HTMLElement | null;
     const isEditable =
       target instanceof HTMLInputElement ||
@@ -245,18 +289,30 @@ export const useSimulationHotkeys = ({
       return;
     }
 
+    if (shouldMicroStepFromHotkey(e)) {
+      e.preventDefault();
+      stopStepHold();
+      startMicroStepHold();
+      return;
+    }
+
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    }
+
     if (e.key === "Escape") {
       stopStepHold();
+      stopMicroStepHold();
       onEscape();
       return;
     }
-    if (shouldStepForwardFromHotkey(e)) {
+    if (shouldFrameAdvanceFromHotkey(e)) {
       e.preventDefault();
       startStepHold("forward");
       return;
     }
 
-    if (shouldStepBackFromHotkey(e)) {
+    if (shouldFrameRewindFromHotkey(e)) {
       e.preventDefault();
       startStepHold("backward");
       return;
@@ -273,11 +329,12 @@ export const useSimulationHotkeys = ({
         onToggleGrid,
         onToggleCenterOfMass,
         onToggleOriginMarker,
-        onStepForward,
-        onStepBack,
+        onFrameAdvance,
+        onMicroStep,
+        onFrameRewind,
       },
       {
-        canStepBack,
+        canFrameRewind,
       },
     );
   });
@@ -288,11 +345,17 @@ export const useSimulationHotkeys = ({
       if (e.key === "ArrowRight" && activeDirectionRef.current === "forward") {
         stopStepHold();
       }
+      if (shouldStopMicroStepHoldOnKeyUp(e)) {
+        stopMicroStepHold();
+      }
       if (e.key === "ArrowLeft" && activeDirectionRef.current === "backward") {
         stopStepHold();
       }
     };
-    const onWindowBlur = () => stopStepHold();
+    const onWindowBlur = () => {
+      stopStepHold();
+      stopMicroStepHold();
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onWindowBlur);
@@ -301,6 +364,7 @@ export const useSimulationHotkeys = ({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onWindowBlur);
       stopStepHold();
+      stopMicroStepHold();
     };
   }, []);
 };

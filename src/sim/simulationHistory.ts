@@ -11,6 +11,7 @@ export type SimulationSnapshot = {
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
+  microStepAccumulatorSimSec?: number;
 };
 
 export type SimulationHistory = {
@@ -28,6 +29,7 @@ type CaptureSnapshotArgs = {
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
+  microStepAccumulatorSimSec?: number;
 };
 
 type HistoryRef = {
@@ -43,6 +45,7 @@ export type RestoredSimulationState = {
   accumulator: number;
   simStepCounter: number;
   forceFastZoomInFrames: number;
+  microStepAccumulatorSimSec: number;
 };
 
 export type SimulationHistoryMetrics = {
@@ -83,12 +86,14 @@ export const captureSnapshot = ({
   accumulator,
   simStepCounter,
   forceFastZoomInFrames,
+  microStepAccumulatorSimSec = 0,
 }: CaptureSnapshotArgs): SimulationSnapshot => ({
   ...perfMonitor.measure("history.captureSnapshot", () => ({
     world: cloneWorldState(world),
     accumulator,
     simStepCounter,
     forceFastZoomInFrames,
+    microStepAccumulatorSimSec,
   })),
 });
 
@@ -262,6 +267,7 @@ export const restoreSnapshot = ({
   accumulator: snapshot.accumulator,
   simStepCounter: snapshot.simStepCounter,
   forceFastZoomInFrames: snapshot.forceFastZoomInFrames,
+  microStepAccumulatorSimSec: snapshot.microStepAccumulatorSimSec ?? 0,
 });
 
 const derivedLifeAt = (pointIndex: number, totalPoints: number): number => {

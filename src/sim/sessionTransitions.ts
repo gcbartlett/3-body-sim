@@ -3,6 +3,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import { fadeAndPruneTrails, type TrailMap } from "../render/canvasRenderer";
 import { evaluateEjection } from "./ejection";
 import { velocityVerletStep } from "./integrators";
+import { effectiveSimulationDt } from "./simulationTick";
 import {
   captureSnapshot,
   clearHistory,
@@ -43,6 +44,7 @@ export type NewInitialStateTransitionDeps = {
   lastTimeRef: RefObject<number | null>;
   simStepCounterRef: RefObject<number>;
   historyRef: RefObject<SimulationHistory>;
+  microStepAccumulatorSimSecRef: RefObject<number>;
   onHistoryChanged?: (depth: number) => void;
   setWorld: Dispatch<SetStateAction<WorldState>>;
   setBaselineDiagnostics: Dispatch<SetStateAction<DiagnosticsSnapshot>>;
@@ -62,6 +64,7 @@ export const applyNewInitialStateTransition = (
   deps.accumulatorRef.current = 0;
   deps.lastTimeRef.current = null;
   deps.simStepCounterRef.current = 0;
+  deps.microStepAccumulatorSimSecRef.current = 0;
   clearHistory(deps.historyRef);
   deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
 };
@@ -122,14 +125,16 @@ export const buildSingleStepTransition = (
   params: SimParams,
   applyDissolutionProgress: (world: WorldState, stepParams: SimParams, dt: number) => WorldState,
 ): WorldState => {
-  const steppedBodies = velocityVerletStep(currentWorld.bodies, params);
+  const stepDt = effectiveSimulationDt(params);
+  const stepParams = { ...params, dt: stepDt };
+  const steppedBodies = velocityVerletStep(currentWorld.bodies, stepParams);
   let nextWorld: WorldState = {
     ...currentWorld,
     bodies: steppedBodies,
-    elapsedTime: currentWorld.elapsedTime + params.dt,
+    elapsedTime: currentWorld.elapsedTime + stepDt,
     isRunning: false,
   };
-  const ejection = evaluateEjection(nextWorld, params);
+  const ejection = evaluateEjection(nextWorld, stepParams);
   nextWorld = {
     ...nextWorld,
     ejectionCounterById: ejection.ejectionCounterById,
@@ -137,7 +142,7 @@ export const buildSingleStepTransition = (
     ejectedBodyIds: ejection.ejectedBodyIds,
     isRunning: false,
   };
-  return applyDissolutionProgress(nextWorld, params, params.dt);
+  return applyDissolutionProgress(nextWorld, stepParams, stepDt);
 };
 
 export type SingleStepTransitionDeps = {
@@ -174,13 +179,47 @@ export type SingleStepWithHistoryTransitionDeps = SingleStepTransitionDeps & {
   simStepCounterRef: RefObject<number>;
   forceFastZoomInFramesRef: RefObject<number>;
   historyRef: RefObject<SimulationHistory>;
+  microStepAccumulatorSimSecRef: RefObject<number>;
+  frameQuantumSimSec: number;
   onHistoryChanged?: (depth: number) => void;
 };
 
-export const runSingleStepWithHistoryTransition = (
+const MIN_FRAME_QUANTUM_SIM_SEC = 1e-9;
+
+export const normalizeMicroStepAccumulator = (
+  accumulatorSimSec: number,
+  frameQuantumSimSec: number,
+): number => {
+  if (frameQuantumSimSec <= MIN_FRAME_QUANTUM_SIM_SEC) {
+    return 0;
+  }
+  const normalized = accumulatorSimSec % frameQuantumSimSec;
+  return normalized < 0 ? normalized + frameQuantumSimSec : normalized;
+};
+
+const boundaryCrossingsForMicroStep = (
+  accumulatorSimSec: number,
+  stepSimSec: number,
+  frameQuantumSimSec: number,
+): number => {
+  if (frameQuantumSimSec <= MIN_FRAME_QUANTUM_SIM_SEC) {
+    return 0;
+  }
+  const sum = accumulatorSimSec + Math.max(0, stepSimSec);
+  return Math.floor(sum / frameQuantumSimSec);
+};
+
+export const runFrameAdvanceWithHistoryTransition = (
   deps: SingleStepWithHistoryTransitionDeps,
   applyDissolutionProgress: (world: WorldState, stepParams: SimParams, dt: number) => WorldState,
 ): void => {
+  const frameQuantumSimSec = Math.max(MIN_FRAME_QUANTUM_SIM_SEC, deps.frameQuantumSimSec);
+  const normalizedAccumulator = normalizeMicroStepAccumulator(
+    deps.microStepAccumulatorSimSecRef.current,
+    frameQuantumSimSec,
+  );
+  deps.microStepAccumulatorSimSecRef.current = normalizedAccumulator;
+
   pushSnapshot(
     deps.historyRef,
     captureSnapshot({
@@ -188,9 +227,69 @@ export const runSingleStepWithHistoryTransition = (
       accumulator: deps.accumulatorRef.current,
       simStepCounter: deps.simStepCounterRef.current,
       forceFastZoomInFrames: deps.forceFastZoomInFramesRef.current,
+      microStepAccumulatorSimSec: normalizedAccumulator,
     }),
   );
   deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
+
+  const remainingToBoundary = frameQuantumSimSec - normalizedAccumulator;
+  const targetAdvanceSimSec =
+    remainingToBoundary > MIN_FRAME_QUANTUM_SIM_SEC ? remainingToBoundary : frameQuantumSimSec;
+
+  let advancedSimSec = 0;
+  let safetyCounter = 0;
+  while (advancedSimSec + MIN_FRAME_QUANTUM_SIM_SEC < targetAdvanceSimSec && safetyCounter < 5000) {
+    const stepSimSec = effectiveSimulationDt(deps.paramsRef.current);
+    if (stepSimSec <= MIN_FRAME_QUANTUM_SIM_SEC) {
+      break;
+    }
+    runSingleStepTransition(
+      {
+        ...deps,
+        maxTrailPointsPerBody: deps.historyRef.current.maxSteps,
+      },
+      applyDissolutionProgress,
+    );
+    advancedSimSec += stepSimSec;
+    ++safetyCounter;
+  }
+
+  deps.microStepAccumulatorSimSecRef.current = normalizeMicroStepAccumulator(
+    normalizedAccumulator + advancedSimSec,
+    frameQuantumSimSec,
+  );
+};
+
+export const runMicroStepWithHistoryTransition = (
+  deps: SingleStepWithHistoryTransitionDeps,
+  applyDissolutionProgress: (world: WorldState, stepParams: SimParams, dt: number) => WorldState,
+): void => {
+  const frameQuantumSimSec = Math.max(MIN_FRAME_QUANTUM_SIM_SEC, deps.frameQuantumSimSec);
+  const normalizedAccumulator = normalizeMicroStepAccumulator(
+    deps.microStepAccumulatorSimSecRef.current,
+    frameQuantumSimSec,
+  );
+  const stepSimSec = effectiveSimulationDt(deps.paramsRef.current);
+  const boundaryCrossings = boundaryCrossingsForMicroStep(
+    normalizedAccumulator,
+    stepSimSec,
+    frameQuantumSimSec,
+  );
+
+  if (boundaryCrossings > 0) {
+    const snapshot = captureSnapshot({
+      world: deps.worldRef.current,
+      accumulator: deps.accumulatorRef.current,
+      simStepCounter: deps.simStepCounterRef.current,
+      forceFastZoomInFrames: deps.forceFastZoomInFramesRef.current,
+      microStepAccumulatorSimSec: normalizedAccumulator,
+    });
+    for (let i = 0; i < boundaryCrossings; ++i) {
+      pushSnapshot(deps.historyRef, snapshot);
+    }
+    deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
+  }
+
   runSingleStepTransition(
     {
       ...deps,
@@ -198,9 +297,13 @@ export const runSingleStepWithHistoryTransition = (
     },
     applyDissolutionProgress,
   );
+  deps.microStepAccumulatorSimSecRef.current = normalizeMicroStepAccumulator(
+    normalizedAccumulator + stepSimSec,
+    frameQuantumSimSec,
+  );
 };
 
-export type StepBackTransitionDeps = {
+export type FrameRewindTransitionDeps = {
   worldRef: RefObject<WorldState>;
   paramsRef: RefObject<SimParams>;
   accumulatorRef: RefObject<number>;
@@ -210,11 +313,12 @@ export type StepBackTransitionDeps = {
   lastTimeRef: RefObject<number | null>;
   hoverLastUpdateTimeRef: RefObject<number>;
   historyRef: RefObject<SimulationHistory>;
+  microStepAccumulatorSimSecRef: RefObject<number>;
   onHistoryChanged?: (depth: number) => void;
   setWorld: Dispatch<SetStateAction<WorldState>>;
 };
 
-export const runStepBackTransition = (deps: StepBackTransitionDeps): boolean => {
+export const runFrameRewindTransition = (deps: FrameRewindTransitionDeps): boolean => {
   const snapshot = popSnapshot(deps.historyRef);
   if (!snapshot) {
     return false;
@@ -226,6 +330,7 @@ export const runStepBackTransition = (deps: StepBackTransitionDeps): boolean => 
   deps.accumulatorRef.current = restored.accumulator;
   deps.simStepCounterRef.current = restored.simStepCounter;
   deps.forceFastZoomInFramesRef.current = restored.forceFastZoomInFrames;
+  deps.microStepAccumulatorSimSecRef.current = restored.microStepAccumulatorSimSec;
   deps.trailsRef.current = fadeAndPruneTrails(
     deriveTrailsFromHistory(deps.historyRef.current, restored.world),
     deps.paramsRef.current.trailFade,

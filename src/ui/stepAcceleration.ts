@@ -16,6 +16,8 @@ export const IDLE_STEP_ACCELERATION: StepAccelerationState = {
 
 export const HOLD_ACCELERATION_TICK_MS = 120;
 export const HOLD_REPEAT_DELAY_MS = 500;
+export const MICRO_STEP_REPEAT_HZ = 5;
+export const MICRO_STEP_REPEAT_INTERVAL_MS = Math.round(1000 / MICRO_STEP_REPEAT_HZ);
 
 export const burstCountForHoldDuration = (holdDurationMs: number): number => {
   if (holdDurationMs < 600) {

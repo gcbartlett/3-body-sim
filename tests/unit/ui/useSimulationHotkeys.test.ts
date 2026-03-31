@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   dispatchSimulationHotkeyAction,
-  stepBackBurstForHold,
+  frameRewindBurstForHold,
   shouldDecreaseRateFromHotkey,
   shouldCycleLockModeFromHotkey,
+  shouldFrameAdvanceFromHotkey,
+  shouldFrameRewindFromHotkey,
   shouldIncreaseRateFromHotkey,
-  shouldStepBackFromHotkey,
-  shouldStepForwardFromHotkey,
+  shouldMicroStepFromHotkey,
+  shouldStopMicroStepHoldOnKeyUp,
   shouldToggleCenterOfMassFromHotkey,
   shouldToggleGridFromHotkey,
   shouldToggleOriginMarkerFromHotkey,
@@ -14,6 +16,8 @@ import {
 } from "~/src/ui/useSimulationHotkeys";
 import {
   HOLD_REPEAT_DELAY_MS,
+  MICRO_STEP_REPEAT_HZ,
+  MICRO_STEP_REPEAT_INTERVAL_MS,
   repeatBurstForHoldDuration,
 } from "~/src/ui/stepAcceleration";
 
@@ -50,10 +54,10 @@ describe("useSimulationHotkeys predicates", () => {
     expect(shouldDecreaseRateFromHotkey({ key: "_", code: "Minus", repeat: true })).toBe(true);
     expect(shouldDecreaseRateFromHotkey({ key: "", code: "NumpadSubtract", repeat: true })).toBe(true);
 
-    expect(shouldStepForwardFromHotkey({ key: "ArrowRight", code: "ArrowRight", repeat: false })).toBe(true);
-    expect(shouldStepForwardFromHotkey({ key: "ArrowRight", code: "ArrowRight", repeat: true })).toBe(true);
-    expect(shouldStepBackFromHotkey({ key: "ArrowLeft", code: "ArrowLeft", repeat: false })).toBe(true);
-    expect(shouldStepBackFromHotkey({ key: "ArrowLeft", code: "ArrowLeft", repeat: true })).toBe(true);
+    expect(shouldFrameAdvanceFromHotkey({ key: "ArrowRight", code: "ArrowRight", repeat: false })).toBe(true);
+    expect(shouldFrameAdvanceFromHotkey({ key: "ArrowRight", code: "ArrowRight", repeat: true })).toBe(true);
+    expect(shouldFrameRewindFromHotkey({ key: "ArrowLeft", code: "ArrowLeft", repeat: false })).toBe(true);
+    expect(shouldFrameRewindFromHotkey({ key: "ArrowLeft", code: "ArrowLeft", repeat: true })).toBe(true);
   });
 });
 
@@ -67,51 +71,52 @@ describe("dispatchSimulationHotkeyAction", () => {
     onToggleGrid: vi.fn(),
     onToggleCenterOfMass: vi.fn(),
     onToggleOriginMarker: vi.fn(),
-    onStepForward: vi.fn(),
-    onStepBack: vi.fn(),
+    onFrameAdvance: vi.fn(),
+    onMicroStep: vi.fn(),
+    onFrameRewind: vi.fn(),
   });
 
-  it("dispatches ArrowLeft to onStepBack when canStepBack is true", () => {
+  it("dispatches ArrowLeft to onFrameRewind when canFrameRewind is true", () => {
     const handlers = createHandlers();
     const preventDefault = vi.fn();
 
     dispatchSimulationHotkeyAction(
       { key: "ArrowLeft", code: "ArrowLeft", repeat: false, preventDefault },
       handlers,
-      { canStepBack: true, stepBackBurst: 1 },
+      { canFrameRewind: true, frameRewindBurst: 1 },
     );
 
     expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(handlers.onStepBack).toHaveBeenCalledTimes(1);
+    expect(handlers.onFrameRewind).toHaveBeenCalledTimes(1);
     expect(handlers.onTogglePause).not.toHaveBeenCalled();
   });
 
-  it("does not dispatch ArrowLeft when canStepBack is false", () => {
+  it("does not dispatch ArrowLeft when canFrameRewind is false", () => {
     const handlers = createHandlers();
     const preventDefault = vi.fn();
 
     dispatchSimulationHotkeyAction(
       { key: "ArrowLeft", code: "ArrowLeft", repeat: false, preventDefault },
       handlers,
-      { canStepBack: false, stepBackBurst: 1 },
+      { canFrameRewind: false, frameRewindBurst: 1 },
     );
 
     expect(preventDefault).not.toHaveBeenCalled();
-    expect(handlers.onStepBack).not.toHaveBeenCalled();
+    expect(handlers.onFrameRewind).not.toHaveBeenCalled();
     expect(handlers.onTogglePause).not.toHaveBeenCalled();
   });
 
-  it("keeps running-state hotkey path atomic by invoking step-back, not pause", () => {
+  it("keeps running-state hotkey path atomic by invoking frame-rewind, not pause", () => {
     const handlers = createHandlers();
     const preventDefault = vi.fn();
 
     dispatchSimulationHotkeyAction(
       { key: "ArrowLeft", code: "ArrowLeft", repeat: true, preventDefault },
       handlers,
-      { canStepBack: true, stepBackBurst: 4 },
+      { canFrameRewind: true, frameRewindBurst: 4 },
     );
 
-    expect(handlers.onStepBack).toHaveBeenCalledTimes(4);
+    expect(handlers.onFrameRewind).toHaveBeenCalledTimes(4);
     expect(handlers.onTogglePause).not.toHaveBeenCalled();
   });
 
@@ -122,26 +127,55 @@ describe("dispatchSimulationHotkeyAction", () => {
     dispatchSimulationHotkeyAction(
       { key: "ArrowRight", code: "ArrowRight", repeat: true, preventDefault },
       handlers,
-      { canStepBack: true, stepForwardBurst: 4, stepBackBurst: 1 },
+      { canFrameRewind: true, frameAdvanceBurst: 4, frameRewindBurst: 1 },
     );
 
     expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(handlers.onStepForward).toHaveBeenCalledTimes(4);
-    expect(handlers.onStepBack).not.toHaveBeenCalled();
+    expect(handlers.onFrameAdvance).toHaveBeenCalledTimes(4);
+    expect(handlers.onFrameRewind).not.toHaveBeenCalled();
   });
 });
 
-describe("stepBackBurstForHold", () => {
+describe("frameRewindBurstForHold", () => {
   it("escalates burst size as hold duration increases", () => {
-    expect(stepBackBurstForHold({ repeat: false, holdDurationMs: 0 })).toBe(1);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 100 })).toBe(0);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 500 })).toBe(1);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 1000 })).toBe(1);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 1600 })).toBe(2);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 2600 })).toBe(4);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 3600 })).toBe(8);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 4800 })).toBe(16);
-    expect(stepBackBurstForHold({ repeat: true, holdDurationMs: 5800 })).toBe(32);
+    expect(frameRewindBurstForHold({ repeat: false, holdDurationMs: 0 })).toBe(1);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 100 })).toBe(0);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 500 })).toBe(1);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 1000 })).toBe(1);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 1600 })).toBe(2);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 2600 })).toBe(4);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 3600 })).toBe(8);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 4800 })).toBe(16);
+    expect(frameRewindBurstForHold({ repeat: true, holdDurationMs: 5800 })).toBe(32);
+  });
+});
+
+describe("shouldMicroStepFromHotkey", () => {
+  it("matches Ctrl+RightArrow only without meta/alt modifiers", () => {
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: true, metaKey: false, altKey: false, repeat: false })).toBe(true);
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: false, metaKey: false, altKey: false, repeat: false })).toBe(false);
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: true, metaKey: true, altKey: false, repeat: false })).toBe(false);
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: true, metaKey: false, altKey: true, repeat: false })).toBe(false);
+  });
+
+  it("allows keyboard auto-repeat for Ctrl+RightArrow", () => {
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: true, metaKey: false, altKey: false, repeat: false })).toBe(true);
+    expect(shouldMicroStepFromHotkey({ key: "ArrowRight", ctrlKey: true, metaKey: false, altKey: false, repeat: true })).toBe(true);
+  });
+});
+
+describe("micro-step repeat policy", () => {
+  it("uses a fixed internal 5Hz repeat interval", () => {
+    expect(MICRO_STEP_REPEAT_HZ).toBe(5);
+    expect(MICRO_STEP_REPEAT_INTERVAL_MS).toBe(200);
+  });
+});
+
+describe("shouldStopMicroStepHoldOnKeyUp", () => {
+  it("stops micro-step hold on ArrowRight or Control keyup", () => {
+    expect(shouldStopMicroStepHoldOnKeyUp({ key: "ArrowRight" })).toBe(true);
+    expect(shouldStopMicroStepHoldOnKeyUp({ key: "Control" })).toBe(true);
+    expect(shouldStopMicroStepHoldOnKeyUp({ key: "ArrowLeft" })).toBe(false);
   });
 });
 

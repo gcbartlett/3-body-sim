@@ -1,17 +1,34 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 // noinspection ES6PreferShortImport
 import type { TrailMap } from "../render/canvasRenderer";
 import type { SimulationHistory } from "./simulationHistory";
 import { applyDissolutionProgress, diagnosticsSnapshot } from "./simulationPolicies";
 import {
   applyNewInitialStateTransition,
-  runSingleStepWithHistoryTransition,
-  runStepBackTransition,
+  runFrameAdvanceWithHistoryTransition,
+  runFrameRewindTransition,
+  runMicroStepWithHistoryTransition,
   runStartPauseTransition,
 } from "./sessionTransitions";
 import type { BodyState, DiagnosticsSnapshot, PresetProfile, SimParams, WorldState } from "./types";
 import { useDraftEditPolicy, type DraftEditPolicyHandlers } from "./useDraftEditPolicy";
 import { useSessionPresetCommands } from "./useSessionPresetCommands";
+import { effectiveSimulationDt } from "./simulationTick";
+
+const DEFAULT_REFRESH_RATE_HZ = 60;
+const MIN_REFRESH_RATE_HZ = 24;
+const MAX_REFRESH_RATE_HZ = 240;
+const REFRESH_RATE_SAMPLE_COUNT = 20;
+const MIN_FRAME_QUANTUM_SIM_SEC = 1e-9;
+
+const clampRefreshRateHz = (refreshRateHz: number): number =>
+  Math.max(MIN_REFRESH_RATE_HZ, Math.min(MAX_REFRESH_RATE_HZ, refreshRateHz));
+
+const frameQuantumSimSecFromPolicy = (params: SimParams, refreshRateHz: number): number => {
+  const stepDt = effectiveSimulationDt(params);
+  const wallFrameQuantum = Math.max(0, params.speed) / clampRefreshRateHz(refreshRateHz);
+  return Math.max(MIN_FRAME_QUANTUM_SIM_SEC, stepDt, wallFrameQuantum);
+};
 
 type UseSimulationSessionArgs = {
   session: {
@@ -47,8 +64,9 @@ type UseSimulationSessionArgs = {
 type SimulationSessionHandlers = DraftEditPolicyHandlers & {
   onStartPause: () => void;
   onReset: () => void;
-  onStep: () => void;
-  onStepBack: () => void;
+  onFrameAdvance: () => void;
+  onMicroStep: () => void;
+  onFrameRewind: () => void;
   onApplyPreset: () => void;
   onGenerateRandomStable: () => void;
   onGenerateRandomChaotic: () => void;
@@ -74,6 +92,37 @@ export const useSimulationSession = ({
   } = runtimeRefs;
   const { setWorld, setParams, setDraftBodies, setBaselineDiagnostics } = stateSetters;
   const { setManualMode, scheduleFastReframe, onHistoryChanged } = controls;
+  const refreshRateHzRef = useRef(DEFAULT_REFRESH_RATE_HZ);
+  const microStepAccumulatorSimSecRef = useRef(0);
+
+  useEffect(() => {
+    let rafId = 0;
+    let previousTime: number | null = null;
+    let sampleCount = 0;
+    let totalDeltaMs = 0;
+    const sample = (time: number) => {
+      if (previousTime !== null) {
+        const deltaMs = time - previousTime;
+        if (deltaMs > 0 && Number.isFinite(deltaMs)) {
+          totalDeltaMs += deltaMs;
+          ++sampleCount;
+        }
+      }
+      previousTime = time;
+      if (sampleCount >= REFRESH_RATE_SAMPLE_COUNT) {
+        const averageDeltaMs =
+          sampleCount > 0 ? totalDeltaMs / sampleCount : 1000 / DEFAULT_REFRESH_RATE_HZ;
+        const measuredRefreshRateHz = averageDeltaMs > 0 ? 1000 / averageDeltaMs : DEFAULT_REFRESH_RATE_HZ;
+        refreshRateHzRef.current = clampRefreshRateHz(measuredRefreshRateHz);
+        return;
+      }
+      rafId = window.requestAnimationFrame(sample);
+    };
+    rafId = window.requestAnimationFrame(sample);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const { onBodyChange, onParamChange, onResetParams } = useDraftEditPolicy({
     worldRef,
@@ -93,6 +142,7 @@ export const useSimulationSession = ({
     lastTimeRef,
     simStepCounterRef,
     historyRef,
+    microStepAccumulatorSimSecRef,
     onHistoryChanged,
     setWorld,
     setBaselineDiagnostics,
@@ -104,7 +154,7 @@ export const useSimulationSession = ({
     setWorld,
     setBaselineDiagnostics,
   };
-  const singleStepDeps = {
+  const frameAdvanceDeps = {
     worldRef,
     paramsRef,
     trailsRef,
@@ -113,10 +163,11 @@ export const useSimulationSession = ({
     simStepCounterRef,
     forceFastZoomInFramesRef,
     historyRef,
+    microStepAccumulatorSimSecRef,
     onHistoryChanged,
     setWorld,
   };
-  const stepBackDeps = {
+  const frameRewindDeps = {
     worldRef,
     paramsRef,
     accumulatorRef,
@@ -126,12 +177,17 @@ export const useSimulationSession = ({
     lastTimeRef,
     hoverLastUpdateTimeRef,
     historyRef,
+    microStepAccumulatorSimSecRef,
     onHistoryChanged,
     setWorld,
   };
 
+  const frameQuantumSimSec = () =>
+    frameQuantumSimSecFromPolicy(paramsRef.current, refreshRateHzRef.current);
+
   const onStartPause = () => {
     runStartPauseTransition(startPauseDeps, diagnosticsSnapshot);
+    microStepAccumulatorSimSecRef.current = 0;
   };
 
   const onReset = () => {
@@ -140,12 +196,28 @@ export const useSimulationSession = ({
     applyNewInitialStateTransition(newInitialStateDeps, draftBodies, paramsRef.current, diagnosticsSnapshot);
   };
 
-  const onStep = () => {
-    runSingleStepWithHistoryTransition(singleStepDeps, applyDissolutionProgress);
+  const onFrameAdvance = () => {
+    runFrameAdvanceWithHistoryTransition(
+      {
+        ...frameAdvanceDeps,
+        frameQuantumSimSec: frameQuantumSimSec(),
+      },
+      applyDissolutionProgress,
+    );
   };
 
-  const onStepBack = () => {
-    runStepBackTransition(stepBackDeps);
+  const onMicroStep = () => {
+    runMicroStepWithHistoryTransition(
+      {
+        ...frameAdvanceDeps,
+        frameQuantumSimSec: frameQuantumSimSec(),
+      },
+      applyDissolutionProgress,
+    );
+  };
+
+  const onFrameRewind = () => {
+    runFrameRewindTransition(frameRewindDeps);
   };
   const { onApplyPreset, onGenerateRandomStable, onGenerateRandomChaotic } =
     useSessionPresetCommands({
@@ -173,8 +245,9 @@ export const useSimulationSession = ({
     onResetParams,
     onStartPause,
     onReset,
-    onStep,
-    onStepBack,
+    onFrameAdvance,
+    onMicroStep,
+    onFrameRewind,
     onApplyPreset,
     onGenerateRandomStable,
     onGenerateRandomChaotic,
