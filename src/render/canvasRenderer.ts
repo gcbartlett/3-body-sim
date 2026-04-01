@@ -25,28 +25,39 @@ export const drawFrame = (
   drawOverlayLayer(ctx, camera, viewport, options);
 };
 
+export const remapTrailPointLives = (
+  points: TrailPoint[],
+  trailFade: number,
+  maxTrailPointsPerBody?: number,
+): TrailPoint[] => {
+  if (points.length === 0) {
+    return [];
+  }
+  if (points.length === 1) {
+    return [{ ...points[0], life: 1 }];
+  }
+
+  const gamma = Math.max(0.2, 1 + trailFade * 20);
+  const capacity = Math.max(1, Math.floor(maxTrailPointsPerBody ?? points.length ?? 1));
+  const denominator = Math.max(1, capacity - 1);
+  const progressOffset = Math.max(0, capacity - points.length);
+  const remapped: TrailPoint[] = new Array(points.length);
+  for (let i = 0; i < points.length; ++i) {
+    const progress = Math.max(0, Math.min(1, (progressOffset + i) / denominator));
+    remapped[i] = { ...points[i], life: Math.pow(progress, gamma) };
+  }
+  return remapped;
+};
+
 export const fadeAndPruneTrails = (
   trails: TrailMap,
   trailFade: number,
   maxTrailPointsPerBody?: number,
 ): TrailMap => {
-  const gamma = Math.max(0.2, 1 + trailFade * 20);
   const result: TrailMap = {};
 
   for (const [id, points] of Object.entries(trails)) {
-    const capacity = Math.max(1, Math.floor(maxTrailPointsPerBody ?? points.length ?? 1));
-    const nextPoints: TrailPoint[] = [];
-    if (points.length === 1) {
-      nextPoints.push({ ...points[0], life: 1 });
-    } else {
-      const denominator = Math.max(1, capacity - 1);
-      const progressOffset = Math.max(0, capacity - points.length);
-      for (let i = 0; i < points.length; ++i) {
-        const progress = Math.max(0, Math.min(1, (progressOffset + i) / denominator));
-        const life = Math.pow(progress, gamma);
-        nextPoints.push({ ...points[i], life });
-      }
-    }
+    const nextPoints = remapTrailPointLives(points, trailFade, maxTrailPointsPerBody);
     if (nextPoints.length > 0) {
       result[id] = nextPoints;
     }

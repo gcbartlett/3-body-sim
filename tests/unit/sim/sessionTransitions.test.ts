@@ -15,6 +15,7 @@ vi.mock("~/src/sim/simulationPolicies", () => ({
 
 vi.mock("~/src/render/canvasRenderer", () => ({
   fadeAndPruneTrails: vi.fn((trails) => trails),
+  remapTrailPointLives: vi.fn((points) => points),
 }));
 
 import { evaluateEjection } from "~/src/sim/ejection";

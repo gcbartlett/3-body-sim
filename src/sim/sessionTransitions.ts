@@ -335,8 +335,9 @@ export const runFrameRewindTransition = (deps: FrameRewindTransitionDeps): boole
   deps.simStepCounterRef.current = restored.simStepCounter;
   deps.forceFastZoomInFramesRef.current = restored.forceFastZoomInFrames;
   deps.microStepAccumulatorSimSecRef.current = restored.microStepAccumulatorSimSec;
-  deps.trailsRef.current = fadeAndPruneTrails(
-    deriveTrailsFromHistory(deps.historyRef.current, restored.world),
+  deps.trailsRef.current = deriveTrailsFromHistory(
+    deps.historyRef.current,
+    restored.world,
     deps.paramsRef.current.trailFade,
     deps.historyRef.current.maxSteps,
   );

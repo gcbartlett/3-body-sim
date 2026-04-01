@@ -1,5 +1,5 @@
 // noinspection ES6PreferShortImport
-import type { TrailMap } from "../render/canvasRenderer";
+import { remapTrailPointLives, type TrailMap } from "../render/canvasRenderer";
 import type { WorldState } from "./types";
 import { perfMonitor } from "../perf/perfMonitor";
 
@@ -270,18 +270,13 @@ export const restoreSnapshot = ({
   microStepAccumulatorSimSec: snapshot.microStepAccumulatorSimSec ?? 0,
 });
 
-const derivedLifeAt = (pointIndex: number, totalPoints: number): number => {
-  if (totalPoints <= 1) {
-    return 1;
-  }
-  return Math.max(0.02, Math.min(1, (pointIndex + 1) / totalPoints));
-};
-
 export const deriveTrailsFromHistory = (
   history: SimulationHistory,
   latestWorld: WorldState,
+  trailFade: number = 0,
+  maxTrailPointsPerBody: number = clampHistoryMaxSteps(history.maxSteps),
 ): TrailMap => {
-  const maxDerivedTrailPointsPerBody = clampHistoryMaxSteps(history.maxSteps);
+  const maxDerivedTrailPointsPerBody = Math.max(1, Math.floor(maxTrailPointsPerBody));
   const snapshots = getHistorySnapshots(history);
   const sampledWorlds =
     snapshots.length >= maxDerivedTrailPointsPerBody
@@ -304,10 +299,7 @@ export const deriveTrailsFromHistory = (
     trails[body.id] = points;
   }
   for (const [id, points] of Object.entries(trails)) {
-    trails[id] = points.map((point, index) => ({
-      ...point,
-      life: derivedLifeAt(index, points.length),
-    }));
+    trails[id] = remapTrailPointLives(points, trailFade, maxDerivedTrailPointsPerBody);
   }
   return trails;
 };

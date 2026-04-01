@@ -240,6 +240,42 @@ describe("deriveTrailsFromHistory", () => {
       life: 1,
     });
   });
+
+  it("uses the same capacity-based life ramp as fadeAndPruneTrails", () => {
+    const historyRef: { current: SimulationHistory } = {
+      current: createSimulationHistory(11),
+    };
+    for (let i = 0; i < 2; ++i) {
+      pushSnapshot(
+        historyRef,
+        captureSnapshot({
+          world: {
+            ...makeWorld(),
+            bodies: makeWorld().bodies.map((body) => ({
+              ...body,
+              position: { x: body.position.x + i, y: body.position.y + i },
+            })),
+          },
+          accumulator: i,
+          simStepCounter: i,
+          forceFastZoomInFrames: 0,
+        }),
+      );
+    }
+    const latestWorld: WorldState = {
+      ...makeWorld(),
+      bodies: makeWorld().bodies.map((body) => ({
+        ...body,
+        position: { x: body.position.x + 2, y: body.position.y + 2 },
+      })),
+    };
+
+    const trails = deriveTrailsFromHistory(historyRef.current, latestWorld, 0, 11);
+    expect(trails.a).toHaveLength(3);
+    expect(trails.a[0].life).toBeCloseTo(0.8, 8);
+    expect(trails.a[1].life).toBeCloseTo(0.9, 8);
+    expect(trails.a[2].life).toBeCloseTo(1, 8);
+  });
 });
 
 describe("history depth configuration and metrics", () => {
