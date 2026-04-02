@@ -27,10 +27,6 @@ export const useAppRuntimeState = ({
   const manualPanZoomRef = useRef(manualPanZoom);
 
   useEffect(() => {
-    worldRef.current = world;
-  }, [world]);
-
-  useEffect(() => {
     paramsRef.current = params;
   }, [params]);
 

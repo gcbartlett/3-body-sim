@@ -1,8 +1,9 @@
 // noinspection ES6PreferShortImport
-import { drawFrame, fadeAndPruneTrails, type TrailMap } from "../render/canvasRenderer";
+import { drawFrame, type TrailMap } from "../render/canvasRenderer";
 import { computeAutoCamera } from "./cameraPolicy";
 import { centerOfMass } from "./physics";
-import { appendTrailPointsWithLimit, applyDissolutionProgress } from "./simulationPolicies";
+import { applyDissolutionProgress } from "./simulationPolicies";
+import { deriveTrailsFromHistory, type SimulationHistory } from "./simulationHistory";
 import { advanceRunningWorldStep } from "./simulationTick";
 import type { LockMode, SimParams, WorldState } from "./types";
 import type { Camera } from "./camera";
@@ -33,7 +34,8 @@ type SimulationFrameArgs = {
     world: WorldState;
     params: SimParams;
     camera: Camera;
-    trails: TrailMap;
+    history: SimulationHistory;
+    trailDerivationCache: TrailDerivationCache | null;
     accumulator: number;
     simStepCounter: number;
     forceFastZoomInFrames: number;
@@ -48,13 +50,21 @@ type SimulationFrameArgs = {
 export type SimulationFrameResult = {
   nextWorld: WorldState;
   nextAccumulator: number;
-  nextTrails: TrailMap;
   nextSimStepCounter: number;
   stepsAdvanced: number;
   nextCamera: Camera;
   nextForceFastZoomInFrames: number;
   nextHoverLastUpdateTime: number;
+  nextTrailDerivationCache: TrailDerivationCache;
   worldChanged: boolean;
+};
+
+export type TrailDerivationCache = {
+  history: SimulationHistory;
+  world: WorldState;
+  trailFade: number;
+  maxTrailPointsPerBody: number;
+  trails: TrailMap;
 };
 
 export const runSimulationFrame = ({
@@ -72,10 +82,7 @@ export const runSimulationFrame = ({
       currentParams: frameState.params,
       dtReal,
       accumulator: frameState.accumulator,
-      trails: frameState.trails,
       simStepCounter: frameState.simStepCounter,
-      appendTrailPoints: (trails, bodies) =>
-        appendTrailPointsWithLimit(trails, bodies, runtime.maxTrailPointsPerBody),
       applyDissolutionProgress,
     }),
   );
@@ -105,17 +112,35 @@ export const runSimulationFrame = ({
     };
   });
 
-  const nextTrails = perfMonitor.measure("sim.trails.fadePrune", () =>
-    stepResult.stepsAdvanced > 0
-      ? fadeAndPruneTrails(
-          stepResult.nextTrails,
+  const trailDerivationCache = frameState.trailDerivationCache;
+  const canReuseTrailCache =
+    trailDerivationCache !== null &&
+    trailDerivationCache.history === frameState.history &&
+    trailDerivationCache.world === worldAfterStep &&
+    trailDerivationCache.trailFade === frameState.params.trailFade &&
+    trailDerivationCache.maxTrailPointsPerBody === runtime.maxTrailPointsPerBody;
+  const trails = canReuseTrailCache
+    ? trailDerivationCache.trails
+    : perfMonitor.measure("sim.trails.derive", () =>
+        deriveTrailsFromHistory(
+          frameState.history,
+          worldAfterStep,
           frameState.params.trailFade,
           runtime.maxTrailPointsPerBody,
-        )
-      : stepResult.nextTrails,
-  );
+        ),
+      );
+  const nextTrailDerivationCache: TrailDerivationCache =
+    canReuseTrailCache
+      ? trailDerivationCache
+      : {
+          history: frameState.history,
+          world: worldAfterStep,
+          trailFade: frameState.params.trailFade,
+          maxTrailPointsPerBody: runtime.maxTrailPointsPerBody,
+          trails,
+        };
   perfMonitor.measure("render.drawFrame", () => {
-    drawFrame(ctx, nextTrails, worldAfterStep.bodies, nextCamera, viewport, {
+    drawFrame(ctx, trails, worldAfterStep.bodies, nextCamera, viewport, {
       showOrigin: runtime.showOriginMarker,
       showGrid: runtime.showGrid,
       showCenterOfMass: runtime.showCenterOfMass,
@@ -136,12 +161,12 @@ export const runSimulationFrame = ({
   return {
     nextWorld: worldAfterStep,
     nextAccumulator: stepResult.nextAccumulator,
-    nextTrails,
     nextSimStepCounter: stepResult.nextSimStepCounter,
     stepsAdvanced: stepResult.stepsAdvanced,
     nextCamera,
     nextForceFastZoomInFrames,
     nextHoverLastUpdateTime,
+    nextTrailDerivationCache,
     worldChanged: stepResult.worldChanged,
   };
 };

@@ -16,7 +16,6 @@ import {
   DISSOLUTION_TIME_THRESHOLD_SECONDS,
   applyBodyField,
   applyDissolutionProgress,
-  appendTrailPointsWithLimit,
   adjustedSimulationSpeed,
   diagnosticsSnapshot,
 } from "~/src/sim/simulationPolicies";
@@ -176,74 +175,6 @@ describe("applyBodyField", () => {
     expect(result.position).not.toBe(original.position);
     expect(result.velocity).toBe(original.velocity);
     expect(original).toEqual(baseBody);
-  });
-});
-
-describe("appendTrailPointsWithLimit", () => {
-  const maxTrailPointsPerBody = 8;
-  const bodies: BodyState[] = [
-    {
-      id: "a",
-      mass: 1,
-      position: { x: 10, y: 20 },
-      velocity: { x: 0, y: 0 },
-      color: "#f00",
-    },
-    {
-      id: "b",
-      mass: 1,
-      position: { x: -5, y: 4 },
-      velocity: { x: 0, y: 0 },
-      color: "#0f0",
-    },
-  ];
-
-  it("appends one point per body at current position with life=1", () => {
-    const trails = { a: [], b: [] };
-
-    const result = appendTrailPointsWithLimit(trails, bodies, maxTrailPointsPerBody);
-
-    expect(result.a.at(-1)).toEqual({ x: 10, y: 20, life: 1 });
-    expect(result.b.at(-1)).toEqual({ x: -5, y: 4, life: 1 });
-  });
-
-  it("preserves existing trails for untouched bodies", () => {
-    const trails = {
-      a: [{ x: 1, y: 1, life: 0.5 }],
-      b: [{ x: 2, y: 2, life: 0.75 }],
-      c: [{ x: 3, y: 3, life: 1 }],
-    };
-
-    const result = appendTrailPointsWithLimit(trails, bodies, maxTrailPointsPerBody);
-
-    expect(result.c).toEqual(trails.c);
-  });
-
-  it("enforces max per-body length by keeping newest points", () => {
-    const longTrail = Array.from({ length: maxTrailPointsPerBody }, (_, i) => ({ x: i, y: i * 2, life: 1 }));
-    const trails = { a: longTrail };
-    const singleBody = [bodies[0]];
-
-    const result = appendTrailPointsWithLimit(trails, singleBody, maxTrailPointsPerBody);
-
-    expect(result.a).toHaveLength(maxTrailPointsPerBody);
-    expect(result.a[0]).toEqual({ x: 1, y: 2, life: 1 });
-    expect(result.a[maxTrailPointsPerBody - 1]).toEqual({ x: 10, y: 20, life: 1 });
-  });
-
-  it("returns a new map without mutating original trail arrays", () => {
-    const trails = {
-      a: [{ x: 1, y: 1, life: 0.5 }],
-      c: [{ x: 3, y: 3, life: 1 }],
-    };
-    const originalA = trails.a;
-
-    const result = appendTrailPointsWithLimit(trails, [bodies[0]], maxTrailPointsPerBody);
-
-    expect(result).not.toBe(trails);
-    expect(result.a).not.toBe(originalA);
-    expect(trails.a).toEqual([{ x: 1, y: 1, life: 0.5 }]);
-    expect(result.c).toBe(trails.c);
   });
 });
 

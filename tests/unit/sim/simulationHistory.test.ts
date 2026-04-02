@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_HISTORY_STEPS,
   MIN_HISTORY_STEPS,
@@ -119,6 +119,10 @@ describe("history helpers", () => {
     current: createSimulationHistory(maxSteps),
   });
 
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("pushes and pops in LIFO order", () => {
     const historyRef = makeHistoryRef(5);
     const first = makeSnapshot("first");
@@ -153,6 +157,61 @@ describe("history helpers", () => {
 
     expect(getHistorySnapshots(historyRef.current)).toEqual([]);
     expect(popSnapshot(historyRef)).toBeNull();
+  });
+
+  it("warns when a pushed snapshot duplicates latest step or elapsed time", () => {
+    const historyRef = makeHistoryRef(5);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = captureSnapshot({
+      world: { ...makeWorld(), elapsedTime: 1 },
+      accumulator: 0,
+      simStepCounter: 10,
+      forceFastZoomInFrames: 0,
+    });
+    const duplicateElapsed = captureSnapshot({
+      world: { ...makeWorld(), elapsedTime: 1 },
+      accumulator: 1,
+      simStepCounter: 11,
+      forceFastZoomInFrames: 0,
+    });
+
+    pushSnapshot(historyRef, first);
+    pushSnapshot(historyRef, duplicateElapsed);
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[history.warn]",
+      expect.objectContaining({
+        event: "history.duplicate_snapshot_pushed",
+        duplicateByStep: false,
+        duplicateByElapsedTime: true,
+        previousStep: 10,
+        incomingStep: 11,
+        previousElapsedTime: 1,
+        incomingElapsedTime: 1,
+      }),
+    );
+  });
+
+  it("does not warn for non-duplicate latest snapshot metadata", () => {
+    const historyRef = makeHistoryRef(5);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = captureSnapshot({
+      world: { ...makeWorld(), elapsedTime: 1 },
+      accumulator: 0,
+      simStepCounter: 10,
+      forceFastZoomInFrames: 0,
+    });
+    const second = captureSnapshot({
+      world: { ...makeWorld(), elapsedTime: 1.01 },
+      accumulator: 1,
+      simStepCounter: 11,
+      forceFastZoomInFrames: 0,
+    });
+
+    pushSnapshot(historyRef, first);
+    pushSnapshot(historyRef, second);
+
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -233,15 +292,17 @@ describe("deriveTrailsFromHistory", () => {
       x: latestWorld.bodies[0].position.x,
       y: latestWorld.bodies[0].position.y,
       life: 1,
+      simTimeSec: latestWorld.elapsedTime,
     });
     expect(trails.b[trails.b.length - 1]).toEqual({
       x: latestWorld.bodies[1].position.x,
       y: latestWorld.bodies[1].position.y,
       life: 1,
+      simTimeSec: latestWorld.elapsedTime,
     });
   });
 
-  it("uses the same capacity-based life ramp as fadeAndPruneTrails", () => {
+  it("fades life by simulated age rather than index", () => {
     const historyRef: { current: SimulationHistory } = {
       current: createSimulationHistory(11),
     };
@@ -251,6 +312,7 @@ describe("deriveTrailsFromHistory", () => {
         captureSnapshot({
           world: {
             ...makeWorld(),
+            elapsedTime: i,
             bodies: makeWorld().bodies.map((body) => ({
               ...body,
               position: { x: body.position.x + i, y: body.position.y + i },
@@ -264,16 +326,17 @@ describe("deriveTrailsFromHistory", () => {
     }
     const latestWorld: WorldState = {
       ...makeWorld(),
+      elapsedTime: 2,
       bodies: makeWorld().bodies.map((body) => ({
         ...body,
         position: { x: body.position.x + 2, y: body.position.y + 2 },
       })),
     };
 
-    const trails = deriveTrailsFromHistory(historyRef.current, latestWorld, 0, 11);
+    const trails = deriveTrailsFromHistory(historyRef.current, latestWorld, 0.05, 11);
     expect(trails.a).toHaveLength(3);
-    expect(trails.a[0].life).toBeCloseTo(0.8, 8);
-    expect(trails.a[1].life).toBeCloseTo(0.9, 8);
+    expect(trails.a[0].life).toBeCloseTo(Math.exp(-2), 8);
+    expect(trails.a[1].life).toBeCloseTo(Math.exp(-1), 8);
     expect(trails.a[2].life).toBeCloseTo(1, 8);
   });
 });

@@ -1,7 +1,5 @@
 import { Profiler, useEffect, useMemo, useRef, useState, type ProfilerOnRenderCallback } from "react";
 import "./styles.css";
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "./render/canvasRenderer";
 import type { Camera } from "./sim/camera";
 import { defaultBodies, defaultParams, initialWorld } from "./sim/defaults";
 import {
@@ -28,6 +26,7 @@ import { useCanvasCameraControls } from "./ui/useCanvasCameraControls";
 import { useStageViewport } from "./ui/useStageViewport";
 import { useSimulationHotkeys } from "./ui/useSimulationHotkeys";
 import { useSimulationLoop } from "./sim/useSimulationLoop";
+import type { TrailDerivationCache } from "./sim/simulationFrame";
 import { useHoverTooltipState } from "./ui/useHoverTooltipState";
 import { useSimulationSession } from "./sim/useSimulationSession";
 import { useUserPresetCommands } from "./sim/useUserPresetCommands";
@@ -128,7 +127,7 @@ function App() {
   const lastTimeRef = useRef<number | null>(null);
   const accumulatorRef = useRef(0);
   const cameraRef = useRef(initialCamera);
-  const trailsRef = useRef<TrailMap>({});
+  const trailDerivationCacheRef = useRef<TrailDerivationCache | null>(null);
   const forceFastZoomInFramesRef = useRef(FAST_REFRAME_FRAMES);
   const simStepCounterRef = useRef(0);
   const historyRef = useRef<SimulationHistory>(createSimulationHistory(MAX_HISTORY_STEPS));
@@ -453,7 +452,7 @@ function App() {
       worldRef,
       paramsRef,
       cameraRef,
-      trailsRef,
+      trailDerivationCacheRef,
       rafRef,
       lastTimeRef,
       accumulatorRef,
@@ -529,7 +528,6 @@ function App() {
     runtimeRefs: {
       worldRef,
       paramsRef,
-      trailsRef,
       accumulatorRef,
       lastTimeRef,
       simStepCounterRef,

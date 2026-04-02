@@ -1,11 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Camera } from "~/src/sim/camera";
-import type { TrailMap } from "~/src/render/canvasRenderer";
 import type { SimParams, WorldState } from "~/src/sim/types";
+import { createSimulationHistory } from "~/src/sim/simulationHistory";
 
 vi.mock("~/src/render/canvasRenderer", () => ({
   drawFrame: vi.fn(),
-  fadeAndPruneTrails: vi.fn((trails: TrailMap) => trails),
 }));
 
 vi.mock("~/src/sim/simulationTick", () => ({
@@ -20,11 +19,20 @@ vi.mock("~/src/sim/physics", () => ({
   centerOfMass: vi.fn(() => ({ x: 0, y: 0 })),
 }));
 
-import { drawFrame, fadeAndPruneTrails } from "~/src/render/canvasRenderer";
+vi.mock("~/src/sim/simulationHistory", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/src/sim/simulationHistory")>();
+  return {
+    ...original,
+    deriveTrailsFromHistory: vi.fn(() => ({})),
+  };
+});
+
+import { drawFrame } from "~/src/render/canvasRenderer";
 import { computeAutoCamera } from "~/src/sim/cameraPolicy";
 import { centerOfMass } from "~/src/sim/physics";
 import { runSimulationFrame } from "~/src/sim/simulationFrame";
 import { advanceRunningWorldStep } from "~/src/sim/simulationTick";
+import { deriveTrailsFromHistory } from "~/src/sim/simulationHistory";
 
 const makeWorld = (overrides: Partial<WorldState> = {}): WorldState => ({
   bodies: [],
@@ -58,7 +66,6 @@ describe("runSimulationFrame", () => {
     vi.mocked(advanceRunningWorldStep).mockReturnValue({
       nextWorld: makeWorld({ elapsedTime: 1 }),
       nextAccumulator: 0.25,
-      nextTrails: {},
       nextSimStepCounter: 3,
       stepsAdvanced: 1,
       worldChanged: true,
@@ -73,6 +80,16 @@ describe("runSimulationFrame", () => {
   });
 
   it("delegates stepping with dtReal and applies auto-camera/render pipeline", () => {
+    const history = createSimulationHistory(300);
+    const steppedWorld = makeWorld({ elapsedTime: 7 });
+    vi.mocked(advanceRunningWorldStep).mockReturnValue({
+      nextWorld: steppedWorld,
+      nextAccumulator: 0.25,
+      nextSimStepCounter: 3,
+      stepsAdvanced: 1,
+      worldChanged: true,
+    });
+
     const onHoverRefresh = vi.fn();
     const result = runSimulationFrame({
       ctx: {} as CanvasRenderingContext2D,
@@ -92,7 +109,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history,
+        trailDerivationCache: null,
         accumulator: 0.1,
         simStepCounter: 2,
         forceFastZoomInFrames: 12,
@@ -110,7 +128,7 @@ describe("runSimulationFrame", () => {
     expect(computeAutoCamera).toHaveBeenCalledWith(
       expect.objectContaining({ topInsetPx: 24 }),
     );
-    expect(fadeAndPruneTrails).toHaveBeenCalledWith({}, 0.02, 300);
+    expect(deriveTrailsFromHistory).toHaveBeenCalledWith(history, steppedWorld, params.trailFade, 300);
     expect(drawFrame).toHaveBeenCalledTimes(1);
     expect(onHoverRefresh).toHaveBeenCalledWith("body-1", 5000);
     expect(result.nextCamera).toEqual({ center: { x: 2, y: 3 }, worldUnitsPerPixel: 0.02 });
@@ -140,7 +158,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history: createSimulationHistory(300),
+        trailDerivationCache: null,
         accumulator: 0.4,
         simStepCounter: 4,
         forceFastZoomInFrames: 9,
@@ -179,7 +198,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history: createSimulationHistory(300),
+        trailDerivationCache: null,
         accumulator: 0.2,
         simStepCounter: 1,
         forceFastZoomInFrames: 5,
@@ -215,7 +235,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history: createSimulationHistory(300),
+        trailDerivationCache: null,
         accumulator: 0.2,
         simStepCounter: 1,
         forceFastZoomInFrames: 5,
@@ -236,7 +257,6 @@ describe("runSimulationFrame", () => {
     vi.mocked(advanceRunningWorldStep).mockReturnValue({
       nextWorld: steppedWorld,
       nextAccumulator: 0.75,
-      nextTrails: { "body-1": [{ x: 1, y: 2, life: 0.5 }] },
       nextSimStepCounter: 42,
       stepsAdvanced: 0,
       worldChanged: false,
@@ -260,7 +280,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history: createSimulationHistory(300),
+        trailDerivationCache: null,
         accumulator: 0.01,
         simStepCounter: 7,
         forceFastZoomInFrames: 0,
@@ -274,7 +295,6 @@ describe("runSimulationFrame", () => {
 
     expect(result.nextWorld).toBe(steppedWorld);
     expect(result.nextAccumulator).toBe(0.75);
-    expect(fadeAndPruneTrails).not.toHaveBeenCalled();
     expect(result.nextSimStepCounter).toBe(42);
     expect(result.stepsAdvanced).toBe(0);
     expect(result.worldChanged).toBe(false);
@@ -294,7 +314,6 @@ describe("runSimulationFrame", () => {
     vi.mocked(advanceRunningWorldStep).mockReturnValue({
       nextWorld: makeWorld({ bodies: steppedBodies }),
       nextAccumulator: 0.3,
-      nextTrails: {},
       nextSimStepCounter: 8,
       stepsAdvanced: 1,
       worldChanged: true,
@@ -319,7 +338,8 @@ describe("runSimulationFrame", () => {
         world: makeWorld(),
         params,
         camera,
-        trails: {},
+        history: createSimulationHistory(300),
+        trailDerivationCache: null,
         accumulator: 0.2,
         simStepCounter: 2,
         forceFastZoomInFrames: 1,

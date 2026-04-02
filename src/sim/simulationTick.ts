@@ -1,34 +1,33 @@
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "../render/canvasRenderer";
 import { evaluateEjection } from "./ejection";
 import { velocityVerletStep } from "./integrators";
-import type { BodyState, SimParams, WorldState } from "./types";
+import type { SimParams, WorldState } from "./types";
 
 const BASE_MAX_STEPS = 12;
 const MAX_DT_SCALE = 6;
 const SPEED_DT_LOG_MULTIPLIER = 2.3;
 const SPEED_LOG_BASELINE = 1;
 const MAX_STEPS_PER_FRAME_CAP = 240;
-const MAX_TRAIL_SAMPLE_EVERY = 45;
+const STEP_TIME_INVARIANT_EPSILON = 1e-12;
 
 type AdvanceWorldStepArgs = {
   currentWorld: WorldState;
   currentParams: SimParams;
   dtReal: number;
   accumulator: number;
-  trails: TrailMap;
   simStepCounter: number;
-  appendTrailPoints: (trails: TrailMap, bodies: BodyState[]) => TrailMap;
   applyDissolutionProgress: (world: WorldState, params: SimParams, dt: number) => WorldState;
 };
 
 export type AdvanceWorldStepResult = {
   nextWorld: WorldState;
   nextAccumulator: number;
-  nextTrails: TrailMap;
   nextSimStepCounter: number;
   stepsAdvanced: number;
   worldChanged: boolean;
+};
+
+const logStepTimeInvariantWarning = (payload: Record<string, unknown>): void => {
+  console.warn("[sim.warn]", payload);
 };
 
 const computeSteppingPolicy = (params: SimParams) => {
@@ -45,8 +44,7 @@ const computeSteppingPolicy = (params: SimParams) => {
     BASE_MAX_STEPS,
     Math.min(MAX_STEPS_PER_FRAME_CAP, Math.floor(BASE_MAX_STEPS + 20 * Math.sqrt(rate))),
   );
-  const trailSampleEvery = Math.max(1, Math.min(MAX_TRAIL_SAMPLE_EVERY, Math.floor(rate)));
-  return { rate, effectiveDt, maxStepsThisFrame, trailSampleEvery };
+  return { rate, effectiveDt, maxStepsThisFrame };
 };
 
 export const effectiveSimulationDt = (params: SimParams): number =>
@@ -57,16 +55,13 @@ export const advanceRunningWorldStep = ({
   currentParams,
   dtReal,
   accumulator,
-  trails,
   simStepCounter,
-  appendTrailPoints,
   applyDissolutionProgress,
 }: AdvanceWorldStepArgs): AdvanceWorldStepResult => {
   if (!currentWorld.isRunning) {
     return {
       nextWorld: currentWorld,
       nextAccumulator: accumulator,
-      nextTrails: trails,
       nextSimStepCounter: simStepCounter,
       stepsAdvanced: 0,
       worldChanged: false,
@@ -74,25 +69,33 @@ export const advanceRunningWorldStep = ({
   }
 
   const policy = computeSteppingPolicy(currentParams);
+  if (policy.effectiveDt <= STEP_TIME_INVARIANT_EPSILON) {
+    logStepTimeInvariantWarning({
+      event: "sim.non_positive_effective_dt",
+      effectiveDt: policy.effectiveDt,
+      paramsDt: currentParams.dt,
+      paramsSpeed: currentParams.speed,
+      accumulator,
+      dtReal,
+      simStepCounter,
+    });
+  }
   const stepParams = { ...currentParams, dt: policy.effectiveDt };
 
   let nextWorld = currentWorld;
   let nextAccumulator = accumulator + dtReal * policy.rate;
-  let nextTrails = trails;
   let nextSimStepCounter = simStepCounter;
   let stepCount = 0;
 
   while (nextAccumulator >= policy.effectiveDt && stepCount < policy.maxStepsThisFrame) {
     const steppedBodies = velocityVerletStep(nextWorld.bodies, stepParams);
     ++nextSimStepCounter;
-    if (nextSimStepCounter % policy.trailSampleEvery === 0) {
-      nextTrails = appendTrailPoints(nextTrails, steppedBodies);
-    }
+    const nextElapsedTime = nextWorld.elapsedTime + policy.effectiveDt;
 
     nextWorld = {
       ...nextWorld,
       bodies: steppedBodies,
-      elapsedTime: nextWorld.elapsedTime + policy.effectiveDt,
+      elapsedTime: nextElapsedTime,
     };
     const ejection = evaluateEjection(nextWorld, stepParams);
     nextWorld = {
@@ -110,6 +113,26 @@ export const advanceRunningWorldStep = ({
     }
   }
 
+  if (stepCount > 0) {
+    const elapsedDelta = nextWorld.elapsedTime - currentWorld.elapsedTime;
+    if (Math.abs(elapsedDelta) <= STEP_TIME_INVARIANT_EPSILON) {
+      logStepTimeInvariantWarning({
+        event: "sim.step_advanced_without_time_delta",
+        effectiveDt: policy.effectiveDt,
+        paramsDt: currentParams.dt,
+        paramsSpeed: currentParams.speed,
+        accumulatorBefore: accumulator,
+        accumulatorAfter: nextAccumulator,
+        dtReal,
+        stepCount,
+        simStepBefore: simStepCounter,
+        simStepAfter: nextSimStepCounter,
+        elapsedBefore: currentWorld.elapsedTime,
+        elapsedAfter: nextWorld.elapsedTime,
+      });
+    }
+  }
+
   const maxBacklog = policy.effectiveDt * policy.maxStepsThisFrame;
   if (nextAccumulator > maxBacklog) {
     nextAccumulator = maxBacklog;
@@ -118,7 +141,6 @@ export const advanceRunningWorldStep = ({
   return {
     nextWorld,
     nextAccumulator,
-    nextTrails,
     nextSimStepCounter,
     stepsAdvanced: stepCount,
     worldChanged: nextWorld !== currentWorld,

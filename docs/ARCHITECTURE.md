@@ -10,13 +10,17 @@ This document contains the detailed project structure map.
 - `Frame Advance` captures one history snapshot per activation and advances until the next frame-quantum boundary is reached or crossed.
 - `Micro Step` advances exactly one integrator step and emits history only when cumulative micro-steps cross frame-quantum boundaries.
 - Manual frame-advance/micro-step updates share the same step counter lineage as running-mode stepping so trail sampling cadence remains consistent across pause/step/run transitions.
-- Session transitions (reset, preset apply, random profile generation) rebuild a consistent stopped world state and baseline diagnostics, clear history/trails, and reset accumulator/timing refs to avoid stale backlog on restart.
+- Trail rendering is derived directly from frame-history snapshots plus the latest world, so live and rewind views share the same trail source.
+- Session transitions (reset, preset apply, random profile generation) rebuild a consistent stopped world state and baseline diagnostics, clear history, and reset accumulator/timing refs to avoid stale backlog on restart.
 - History depth is user-configurable and intended for precise frame-by-frame rewind workflows.
+- Frame rewind skips contiguous duplicate top snapshots that match the current simulation step or do not move simulated time backward, preventing visible no-op rewinds.
+- Snapshot history push emits a warning when the incoming snapshot duplicates the latest snapshot's step and/or elapsed time, aiding cadence/regression debugging.
+- Runtime stepping treats `worldRef` as the authoritative world state; throttled React world publishes are one-way and must not write stale published state back into runtime refs.
 - Camera behavior supports unlocked tracking, center-of-mass lock, and origin lock, with manual pan/zoom override.
 - Auto-camera reframing uses the same damping policy across lock modes and fast-reframe-triggering transitions (reset/load/lock/manual exit), while accounting for top overlay occlusion when framing bodies.
 - Stage viewport sizing reserves measured bottom diagnostics inset, while top overlay inset informs camera framing bias.
 - Diagnostics are optimized for two use cases: low overhead while running and frame-accurate inspection while paused.
-- Trail rendering is optimized for visual continuity/readability and runtime cost, with both live and rewind trail depth aligned to configured history depth and alpha mapped against configured trail capacity (not just currently filled points).
+- Trail rendering is optimized for visual continuity/readability and runtime cost, with both live and rewind trail depth aligned to configured history depth and alpha derived from each point's simulated age (newest-to-oldest) rather than list index.
 
 ## Performance Monitoring
 
@@ -110,7 +114,7 @@ Performance monitoring is optional and prints summarized metrics to the browser 
 | `sim.refreshRateHz.detected` | Gauge | One-time detected display refresh rate used for frame-quantum derivation in manual stepping/history cadence. |
 | `sim.step` | Duration | Simulation stepping computation time; primary physics/update cost metric. |
 | `sim.stepsAdvanced` | Gauge | Number of simulation steps advanced in frame; useful for backlog and rate behavior. |
-| `sim.trails.fadePrune` | Duration | Time to fade/prune trail data; useful for trail maintenance overhead tracking. |
+| `sim.trails.derive` | Duration | Time to derive trail data from history snapshots + latest world; useful for trail-generation overhead tracking. |
 
 ## Persistence
 
@@ -151,7 +155,7 @@ src/                                   # Application source code
   styles.css                           # Layout and visual styling
   vite-env.d.ts                        # Vite ambient types and compile-time constants
   render/                              # Canvas rendering utilities
-    canvasRenderer.ts                  # Top-level frame orchestration and trail fade/prune helpers
+    canvasRenderer.ts                  # Top-level frame orchestration and trail-life remap helper
     layers/                            # Focused canvas draw layers and shared layer types
       bodyLayer.ts                     # Body radius mapping and body/halo primitive drawing
       gridLayer.ts                     # Adaptive grid/axis line rendering

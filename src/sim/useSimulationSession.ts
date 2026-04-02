@@ -1,6 +1,4 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "../render/canvasRenderer";
 import type { SimulationHistory } from "./simulationHistory";
 import { applyDissolutionProgress, diagnosticsSnapshot } from "./simulationPolicies";
 import {
@@ -41,7 +39,6 @@ type UseSimulationSessionArgs = {
   runtimeRefs: {
     worldRef: RefObject<WorldState>;
     paramsRef: RefObject<SimParams>;
-    trailsRef: RefObject<TrailMap>;
     accumulatorRef: RefObject<number>;
     lastTimeRef: RefObject<number | null>;
     simStepCounterRef: RefObject<number>;
@@ -83,7 +80,6 @@ export const useSimulationSession = ({
   const {
     worldRef,
     paramsRef,
-    trailsRef,
     accumulatorRef,
     lastTimeRef,
     simStepCounterRef,
@@ -143,7 +139,6 @@ export const useSimulationSession = ({
 
   const newInitialStateDeps = {
     worldRef,
-    trailsRef,
     accumulatorRef,
     lastTimeRef,
     simStepCounterRef,
@@ -163,8 +158,6 @@ export const useSimulationSession = ({
   const frameAdvanceDeps = {
     worldRef,
     paramsRef,
-    trailsRef,
-    maxTrailPointsPerBody: 1,
     accumulatorRef,
     simStepCounterRef,
     forceFastZoomInFramesRef,
@@ -175,11 +168,9 @@ export const useSimulationSession = ({
   };
   const frameRewindDeps = {
     worldRef,
-    paramsRef,
     accumulatorRef,
     simStepCounterRef,
     forceFastZoomInFramesRef,
-    trailsRef,
     lastTimeRef,
     hoverLastUpdateTimeRef,
     historyRef,

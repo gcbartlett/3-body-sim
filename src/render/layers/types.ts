@@ -11,6 +11,7 @@ export type TrailPoint = {
   x: number;
   y: number;
   life: number;
+  simTimeSec: number;
 };
 
 export type TrailMap = Record<string, TrailPoint[]>;

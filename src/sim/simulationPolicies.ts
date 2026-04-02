@@ -1,5 +1,3 @@
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "../render/canvasRenderer";
 import { totalEnergy, totalMomentum } from "./physics";
 import { pairBindingStateForBodies } from "./diagnosticsSelectors";
 import type { BodyState, DiagnosticsSnapshot, SimParams, WorldState } from "./types";
@@ -35,24 +33,6 @@ export const diagnosticsSnapshot = (bodies: BodyState[], params: SimParams): Dia
   energy: totalEnergy(bodies, params),
   momentum: totalMomentum(bodies),
 });
-
-export const appendTrailPointsWithLimit = (
-  trails: TrailMap,
-  bodies: BodyState[],
-  maxTrailPointsPerBody: number,
-): TrailMap => {
-  const maxPoints = Math.max(1, Math.floor(maxTrailPointsPerBody));
-  const updated: TrailMap = { ...trails };
-  for (const body of bodies) {
-    const existing = updated[body.id] ?? [];
-    const next = [...existing, { x: body.position.x, y: body.position.y, life: 1 }];
-    updated[body.id] =
-      next.length > maxPoints
-        ? next.slice(next.length - maxPoints)
-        : next;
-  }
-  return updated;
-};
 
 export const applyDissolutionProgress = (
   baseWorld: WorldState,

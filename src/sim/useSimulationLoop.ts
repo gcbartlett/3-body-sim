@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useEffectEvent, useRef, type RefObject } from "react";
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "../render/canvasRenderer";
 import { type Camera } from "./camera";
 import {
   captureSnapshot,
@@ -8,12 +6,21 @@ import {
   pushSnapshot,
   type SimulationHistory,
 } from "./simulationHistory";
-import { runSimulationFrame, type SimulationFrameResult } from "./simulationFrame";
+import {
+  runSimulationFrame,
+  type SimulationFrameResult,
+  type TrailDerivationCache,
+} from "./simulationFrame";
 import type { LockMode, SimParams, WorldState } from "./types";
 import { perfMonitor } from "../perf/perfMonitor";
 
 const DEFAULT_REACT_WORLD_PUBLISH_HZ = 15;
 const DEFAULT_REACT_WORLD_PUBLISH_INTERVAL_MS = 1000 / DEFAULT_REACT_WORLD_PUBLISH_HZ;
+const STEP_TIME_INVARIANT_EPSILON = 1e-12;
+
+const logStepTimeInvariantWarning = (payload: Record<string, unknown>): void => {
+  console.warn("[sim.warn]", payload);
+};
 
 type Viewport = {
   width: number;
@@ -38,7 +45,7 @@ type UseSimulationLoopArgs = {
     worldRef: RefObject<WorldState>;
     paramsRef: RefObject<SimParams>;
     cameraRef: RefObject<Camera>;
-    trailsRef: RefObject<TrailMap>;
+    trailDerivationCacheRef: RefObject<TrailDerivationCache | null>;
     rafRef: RefObject<number | null>;
     lastTimeRef: RefObject<number | null>;
     accumulatorRef: RefObject<number>;
@@ -62,9 +69,9 @@ type ApplySimulationFrameResultArgs = {
   reactWorldPublishIntervalMs?: number;
   refs: {
     accumulatorRef: RefObject<number>;
-    trailsRef: RefObject<TrailMap>;
     simStepCounterRef: RefObject<number>;
     cameraRef: RefObject<Camera>;
+    trailDerivationCacheRef: RefObject<TrailDerivationCache | null>;
     forceFastZoomInFramesRef: RefObject<number>;
     hoverLastUpdateTimeRef: RefObject<number>;
     worldRef: RefObject<WorldState>;
@@ -82,9 +89,9 @@ export const applySimulationFrameResult = ({
   reactWorldPublishIntervalMs = DEFAULT_REACT_WORLD_PUBLISH_INTERVAL_MS,
   refs: {
     accumulatorRef,
-    trailsRef,
     simStepCounterRef,
     cameraRef,
+    trailDerivationCacheRef,
     forceFastZoomInFramesRef,
     hoverLastUpdateTimeRef,
     worldRef,
@@ -100,6 +107,22 @@ export const applySimulationFrameResult = ({
   }
 
   if (frameResult.stepsAdvanced > 0) {
+    const elapsedDelta = frameResult.nextWorld.elapsedTime - currentWorld.elapsedTime;
+    const stepDelta = frameResult.nextSimStepCounter - simStepCounterRef.current;
+    if (Math.abs(elapsedDelta) <= STEP_TIME_INVARIANT_EPSILON) {
+      logStepTimeInvariantWarning({
+        event: "sim.frame_step_without_elapsed_delta",
+        stepsAdvanced: frameResult.stepsAdvanced,
+        stepDelta,
+        elapsedDelta,
+        simStepBefore: simStepCounterRef.current,
+        simStepAfter: frameResult.nextSimStepCounter,
+        elapsedBefore: currentWorld.elapsedTime,
+        elapsedAfter: frameResult.nextWorld.elapsedTime,
+        currentWorldRunning: currentWorld.isRunning,
+        nextWorldRunning: frameResult.nextWorld.isRunning,
+      });
+    }
     perfMonitor.measure("history.captureAndPush", () => {
       pushSnapshot(
         historyRef,
@@ -115,9 +138,9 @@ export const applySimulationFrameResult = ({
     perfMonitor.incrementCounter("history.onHistoryChanged.calls");
   }
   accumulatorRef.current = frameResult.nextAccumulator;
-  trailsRef.current = frameResult.nextTrails;
   simStepCounterRef.current = frameResult.nextSimStepCounter;
   cameraRef.current = frameResult.nextCamera;
+  trailDerivationCacheRef.current = frameResult.nextTrailDerivationCache;
   forceFastZoomInFramesRef.current = frameResult.nextForceFastZoomInFrames;
   hoverLastUpdateTimeRef.current = frameResult.nextHoverLastUpdateTime;
   if (frameResult.worldChanged) {
@@ -168,7 +191,7 @@ export const useSimulationLoop = ({
     worldRef,
     paramsRef,
     cameraRef,
-    trailsRef,
+    trailDerivationCacheRef,
     rafRef,
     lastTimeRef,
     accumulatorRef,
@@ -244,7 +267,8 @@ export const useSimulationLoop = ({
           world: currentWorld,
           params: currentParams,
           camera: cameraRef.current,
-          trails: trailsRef.current,
+          history: historyRef.current,
+          trailDerivationCache: trailDerivationCacheRef.current,
           accumulator: accumulatorRef.current,
           simStepCounter: simStepCounterRef.current,
           forceFastZoomInFrames: forceFastZoomInFramesRef.current,
@@ -262,9 +286,9 @@ export const useSimulationLoop = ({
         reactWorldPublishIntervalMs,
         refs: {
           accumulatorRef,
-          trailsRef,
           simStepCounterRef,
           cameraRef,
+          trailDerivationCacheRef,
           forceFastZoomInFramesRef,
           hoverLastUpdateTimeRef,
           worldRef,

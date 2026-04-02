@@ -28,7 +28,6 @@ export const drawFrame = (
 export const remapTrailPointLives = (
   points: TrailPoint[],
   trailFade: number,
-  maxTrailPointsPerBody?: number,
 ): TrailPoint[] => {
   if (points.length === 0) {
     return [];
@@ -37,31 +36,12 @@ export const remapTrailPointLives = (
     return [{ ...points[0], life: 1 }];
   }
 
-  const gamma = Math.max(0.2, 1 + trailFade * 20);
-  const capacity = Math.max(1, Math.floor(maxTrailPointsPerBody ?? points.length ?? 1));
-  const denominator = Math.max(1, capacity - 1);
-  const progressOffset = Math.max(0, capacity - points.length);
+  const latestSimTimeSec = points[points.length - 1].simTimeSec;
+  const fadeRatePerSecond = Math.max(1e-4, trailFade * 20);
   const remapped: TrailPoint[] = new Array(points.length);
   for (let i = 0; i < points.length; ++i) {
-    const progress = Math.max(0, Math.min(1, (progressOffset + i) / denominator));
-    remapped[i] = { ...points[i], life: Math.pow(progress, gamma) };
+    const ageSec = Math.max(0, latestSimTimeSec - points[i].simTimeSec);
+    remapped[i] = { ...points[i], life: Math.exp(-fadeRatePerSecond * ageSec) };
   }
   return remapped;
-};
-
-export const fadeAndPruneTrails = (
-  trails: TrailMap,
-  trailFade: number,
-  maxTrailPointsPerBody?: number,
-): TrailMap => {
-  const result: TrailMap = {};
-
-  for (const [id, points] of Object.entries(trails)) {
-    const nextPoints = remapTrailPointLives(points, trailFade, maxTrailPointsPerBody);
-    if (nextPoints.length > 0) {
-      result[id] = nextPoints;
-    }
-  }
-
-  return result;
 };

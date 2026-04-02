@@ -54,6 +54,10 @@ export type SimulationHistoryMetrics = {
   estimatedBytes: number;
 };
 
+const logDuplicateSnapshotWarning = (payload: Record<string, unknown>): void => {
+  console.warn("[history.warn]", payload);
+};
+
 const cloneBodies = (bodies: WorldState["bodies"]): WorldState["bodies"] =>
   bodies.map((body) => ({
     ...body,
@@ -144,6 +148,15 @@ const getRingSnapshot = (history: SimulationHistory, logicalIndex: number): Simu
   return ringBuffer[physicalIndex] ?? null;
 };
 
+const getLatestSnapshot = (history: SimulationHistory): SimulationSnapshot | null => {
+  ensureRingState(history);
+  const ringCount = history.ringCount!;
+  if (ringCount === 0) {
+    return null;
+  }
+  return getRingSnapshot(history, ringCount - 1);
+};
+
 const getOrInitEstimatedBytes = (history: SimulationHistory): number => {
   ensureRingState(history);
   if (history.estimatedBytes === undefined) {
@@ -174,6 +187,21 @@ export const getHistorySnapshots = (history: SimulationHistory): SimulationSnaps
 export const pushSnapshot = (historyRef: HistoryRef, snapshot: SimulationSnapshot): void => {
   const history = historyRef.current;
   ensureRingState(history);
+  const latestSnapshot = getLatestSnapshot(history);
+  const duplicateByStep = latestSnapshot?.simStepCounter === snapshot.simStepCounter;
+  const duplicateByElapsedTime =
+    latestSnapshot?.world.elapsedTime === snapshot.world.elapsedTime;
+  if (duplicateByStep || duplicateByElapsedTime) {
+    logDuplicateSnapshotWarning({
+      event: "history.duplicate_snapshot_pushed",
+      duplicateByStep,
+      duplicateByElapsedTime,
+      previousStep: latestSnapshot?.simStepCounter,
+      incomingStep: snapshot.simStepCounter,
+      previousElapsedTime: latestSnapshot?.world.elapsedTime,
+      incomingElapsedTime: snapshot.world.elapsedTime,
+    });
+  }
   const ringBuffer = history.ringBuffer!;
   const previousEstimatedBytes = getOrInitEstimatedBytes(history);
   const snapshotBytes = estimateSnapshotBytes(snapshot);
@@ -278,28 +306,35 @@ export const deriveTrailsFromHistory = (
 ): TrailMap => {
   const maxDerivedTrailPointsPerBody = Math.max(1, Math.floor(maxTrailPointsPerBody));
   const snapshots = getHistorySnapshots(history);
-  const sampledWorlds =
-    snapshots.length >= maxDerivedTrailPointsPerBody
-      ? snapshots.slice(snapshots.length - (maxDerivedTrailPointsPerBody - 1)).map(
-          (snapshot) => snapshot.world,
-        )
-      : snapshots.map((snapshot) => snapshot.world);
+  const sampledWorlds = snapshots
+    .slice(Math.max(0, snapshots.length - (maxDerivedTrailPointsPerBody - 1)))
+    .map((snapshot) => snapshot.world);
 
   const trails: TrailMap = {};
   for (const world of sampledWorlds) {
     for (const body of world.bodies) {
       const points = trails[body.id] ?? [];
-      points.push({ x: body.position.x, y: body.position.y, life: 1 });
+      points.push({
+        x: body.position.x,
+        y: body.position.y,
+        life: 1,
+        simTimeSec: world.elapsedTime,
+      });
       trails[body.id] = points;
     }
   }
   for (const body of latestWorld.bodies) {
     const points = trails[body.id] ?? [];
-    points.push({ x: body.position.x, y: body.position.y, life: 1 });
+    points.push({
+      x: body.position.x,
+      y: body.position.y,
+      life: 1,
+      simTimeSec: latestWorld.elapsedTime,
+    });
     trails[body.id] = points;
   }
   for (const [id, points] of Object.entries(trails)) {
-    trails[id] = remapTrailPointLives(points, trailFade, maxDerivedTrailPointsPerBody);
+    trails[id] = remapTrailPointLives(points, trailFade);
   }
   return trails;
 };

@@ -47,9 +47,9 @@ describe("drawTrailLayer", () => {
     const gaugeSpy = vi.spyOn(perfMonitor, "recordGauge");
     const trails: TrailMap = {
       a: [
-        { x: 0, y: 0, life: 1 },
-        { x: 0, y: 0, life: 0.8 },
-        { x: 2, y: 0, life: 1 },
+        { x: 0, y: 0, life: 1, simTimeSec: 0 },
+        { x: 0, y: 0, life: 0.8, simTimeSec: 1 },
+        { x: 2, y: 0, life: 1, simTimeSec: 2 },
       ],
     };
 
@@ -66,9 +66,9 @@ describe("drawTrailLayer", () => {
     const ctx = makeContext();
     const trails: TrailMap = {
       a: [
-        { x: 0, y: 0, life: 1 },
-        { x: 0.001, y: 0, life: 1 },
-        { x: 2, y: 0, life: 1 },
+        { x: 0, y: 0, life: 1, simTimeSec: 0 },
+        { x: 0.001, y: 0, life: 1, simTimeSec: 1 },
+        { x: 2, y: 0, life: 1, simTimeSec: 2 },
       ],
     };
 
@@ -82,8 +82,8 @@ describe("drawTrailLayer", () => {
     const ctx = makeContext();
     const trails: TrailMap = {
       a: [
-        { x: 0, y: 0, life: 1 },
-        { x: 2, y: 0, life: 1 },
+        { x: 0, y: 0, life: 1, simTimeSec: 0 },
+        { x: 2, y: 0, life: 1, simTimeSec: 1 },
       ],
     };
 
@@ -99,8 +99,8 @@ describe("drawTrailLayer", () => {
     const ctx = makeContext();
     const trails: TrailMap = {
       a: [
-        { x: 0, y: 0, life: 1 },
-        { x: 100, y: 0, life: 1 },
+        { x: 0, y: 0, life: 1, simTimeSec: 0 },
+        { x: 100, y: 0, life: 1, simTimeSec: 1 },
       ],
     };
 
@@ -114,7 +114,7 @@ describe("drawTrailLayer", () => {
   it("draws a single dot when only one renderable sample remains", () => {
     const ctx = makeContext();
     const trails: TrailMap = {
-      a: [{ x: 1, y: 1, life: 1 }],
+      a: [{ x: 1, y: 1, life: 1, simTimeSec: 0 }],
     };
 
     drawTrailLayer(ctx, trails, makeBodies(), makeCamera(), viewport);

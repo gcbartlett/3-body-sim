@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applySimulationFrameResult, shouldScheduleNextTick } from "~/src/sim/useSimulationLoop";
 import type { Camera } from "~/src/sim/camera";
 import { createSimulationHistory, getHistorySnapshots, type SimulationHistory } from "~/src/sim/simulationHistory";
+import type { TrailDerivationCache } from "~/src/sim/simulationFrame";
 import type { WorldState } from "~/src/sim/types";
 
 const makeWorld = (overrides: Partial<WorldState> = {}): WorldState => ({
@@ -31,6 +32,14 @@ const makeCamera = (overrides: Partial<Camera> = {}): Camera => ({
   ...overrides,
 });
 
+const makeTrailDerivationCache = (): TrailDerivationCache => ({
+  history: createSimulationHistory(50),
+  world: makeWorld(),
+  trailFade: 0.01,
+  maxTrailPointsPerBody: 50,
+  trails: {},
+});
+
 describe("applySimulationFrameResult", () => {
   it("captures one snapshot before mutating runtime refs when stepsAdvanced > 0", () => {
     const currentWorld = makeWorld({ elapsedTime: 4 });
@@ -39,9 +48,9 @@ describe("applySimulationFrameResult", () => {
       current: createSimulationHistory(50) satisfies SimulationHistory,
     };
     const accumulatorRef = { current: 0.2 };
-    const trailsRef = { current: { a: [{ x: 1, y: 2, life: 0.9 }] } };
     const simStepCounterRef = { current: 8 };
     const cameraRef = { current: makeCamera() };
+    const trailDerivationCacheRef = { current: null };
     const forceFastZoomInFramesRef = { current: 6 };
     const hoverLastUpdateTimeRef = { current: 100 };
     const worldRef = { current: currentWorld };
@@ -54,19 +63,19 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld,
         nextAccumulator: 0.7,
-        nextTrails: {},
         nextSimStepCounter: 12,
         stepsAdvanced: 3,
         nextCamera: makeCamera({ worldUnitsPerPixel: 0.02 }),
         nextForceFastZoomInFrames: 2,
         nextHoverLastUpdateTime: 200,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: true,
       },
       refs: {
         accumulatorRef: accumulatorRef as never,
-        trailsRef: trailsRef as never,
         simStepCounterRef: simStepCounterRef as never,
         cameraRef: cameraRef as never,
+        trailDerivationCacheRef: trailDerivationCacheRef as never,
         forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
         hoverLastUpdateTimeRef: hoverLastUpdateTimeRef as never,
         worldRef: worldRef as never,
@@ -86,6 +95,7 @@ describe("applySimulationFrameResult", () => {
     });
     expect(accumulatorRef.current).toBe(0.7);
     expect(simStepCounterRef.current).toBe(12);
+    expect(trailDerivationCacheRef.current).not.toBeNull();
     expect(forceFastZoomInFramesRef.current).toBe(2);
     expect(hoverLastUpdateTimeRef.current).toBe(200);
     expect(worldRef.current).toBe(nextWorld);
@@ -107,19 +117,19 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld: currentWorld,
         nextAccumulator: 0.1,
-        nextTrails: {},
         nextSimStepCounter: 1,
         stepsAdvanced: 0,
         nextCamera: makeCamera(),
         nextForceFastZoomInFrames: 0,
         nextHoverLastUpdateTime: 0,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: false,
       },
       refs: {
         accumulatorRef: { current: 0 } as never,
-        trailsRef: { current: {} } as never,
         simStepCounterRef: { current: 0 } as never,
         cameraRef: { current: makeCamera() } as never,
+        trailDerivationCacheRef: { current: null } as never,
         forceFastZoomInFramesRef: { current: 0 } as never,
         hoverLastUpdateTimeRef: { current: 0 } as never,
         worldRef: worldRef as never,
@@ -146,19 +156,19 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld,
         nextAccumulator: 0,
-        nextTrails: {},
         nextSimStepCounter: 0,
         stepsAdvanced: 0,
         nextCamera: makeCamera(),
         nextForceFastZoomInFrames: 0,
         nextHoverLastUpdateTime: 0,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: true,
       },
       refs: {
         accumulatorRef: { current: 0 } as never,
-        trailsRef: { current: {} } as never,
         simStepCounterRef: { current: 0 } as never,
         cameraRef: { current: makeCamera() } as never,
+        trailDerivationCacheRef: { current: null } as never,
         forceFastZoomInFramesRef: { current: 0 } as never,
         hoverLastUpdateTimeRef: { current: 0 } as never,
         worldRef: worldRef as never,
@@ -186,19 +196,19 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld,
         nextAccumulator: 0,
-        nextTrails: {},
         nextSimStepCounter: 0,
         stepsAdvanced: 0,
         nextCamera: makeCamera(),
         nextForceFastZoomInFrames: 0,
         nextHoverLastUpdateTime: 0,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: true,
       },
       refs: {
         accumulatorRef: { current: 0 } as never,
-        trailsRef: { current: {} } as never,
         simStepCounterRef: { current: 0 } as never,
         cameraRef: { current: makeCamera() } as never,
+        trailDerivationCacheRef: { current: null } as never,
         forceFastZoomInFramesRef: { current: 0 } as never,
         hoverLastUpdateTimeRef: { current: 0 } as never,
         worldRef: worldRef as never,
@@ -226,20 +236,20 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld,
         nextAccumulator: 0,
-        nextTrails: {},
         nextSimStepCounter: 0,
         stepsAdvanced: 0,
         nextCamera: makeCamera(),
         nextForceFastZoomInFrames: 0,
         nextHoverLastUpdateTime: 0,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: true,
       },
       reactWorldPublishIntervalMs: 200,
       refs: {
         accumulatorRef: { current: 0 } as never,
-        trailsRef: { current: {} } as never,
         simStepCounterRef: { current: 0 } as never,
         cameraRef: { current: makeCamera() } as never,
+        trailDerivationCacheRef: { current: null } as never,
         forceFastZoomInFramesRef: { current: 0 } as never,
         hoverLastUpdateTimeRef: { current: 0 } as never,
         worldRef: worldRef as never,
@@ -262,9 +272,9 @@ describe("applySimulationFrameResult", () => {
       current: createSimulationHistory(50) satisfies SimulationHistory,
     };
     const accumulatorRef = { current: 0.2 };
-    const trailsRef = { current: { a: [{ x: 1, y: 2, life: 0.9 }] } };
     const simStepCounterRef = { current: 8 };
     const cameraRef = { current: makeCamera() };
+    const trailDerivationCacheRef = { current: null };
     const forceFastZoomInFramesRef = { current: 6 };
     const hoverLastUpdateTimeRef = { current: 100 };
     const worldRef = { current: transitionWorld };
@@ -277,19 +287,19 @@ describe("applySimulationFrameResult", () => {
       frameResult: {
         nextWorld,
         nextAccumulator: 0.7,
-        nextTrails: {},
         nextSimStepCounter: 12,
         stepsAdvanced: 3,
         nextCamera: makeCamera({ worldUnitsPerPixel: 0.02 }),
         nextForceFastZoomInFrames: 2,
         nextHoverLastUpdateTime: 200,
+        nextTrailDerivationCache: makeTrailDerivationCache(),
         worldChanged: true,
       },
       refs: {
         accumulatorRef: accumulatorRef as never,
-        trailsRef: trailsRef as never,
         simStepCounterRef: simStepCounterRef as never,
         cameraRef: cameraRef as never,
+        trailDerivationCacheRef: trailDerivationCacheRef as never,
         forceFastZoomInFramesRef: forceFastZoomInFramesRef as never,
         hoverLastUpdateTimeRef: hoverLastUpdateTimeRef as never,
         worldRef: worldRef as never,
@@ -301,7 +311,6 @@ describe("applySimulationFrameResult", () => {
 
     expect(getHistorySnapshots(historyRef.current)).toEqual([]);
     expect(accumulatorRef.current).toBe(0.2);
-    expect(trailsRef.current).toEqual({ a: [{ x: 1, y: 2, life: 0.9 }] });
     expect(simStepCounterRef.current).toBe(8);
     expect(cameraRef.current).toEqual(makeCamera());
     expect(forceFastZoomInFramesRef.current).toBe(6);

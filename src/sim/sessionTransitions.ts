@@ -1,24 +1,42 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
-// noinspection ES6PreferShortImport
-import { fadeAndPruneTrails, type TrailMap } from "../render/canvasRenderer";
 import { evaluateEjection } from "./ejection";
 import { velocityVerletStep } from "./integrators";
 import { effectiveSimulationDt } from "./simulationTick";
 import {
   captureSnapshot,
   clearHistory,
-  deriveTrailsFromHistory,
   getHistorySnapshotCount,
   popSnapshot,
   pushSnapshot,
   restoreSnapshot,
   type SimulationHistory,
 } from "./simulationHistory";
-import { appendTrailPointsWithLimit } from "./simulationPolicies";
 import type { BodyState, DiagnosticsSnapshot, SimParams, WorldState } from "./types";
 import { createStoppedWorld } from "./worldState";
 
 type DiagnosticsComputer = (bodies: BodyState[], params: SimParams) => DiagnosticsSnapshot;
+const REW_DEBUG_STORAGE_KEY = "threeBodyDebugRewind";
+const REWIND_TIME_EPSILON = 1e-12;
+const didNotRewindElapsedTime = (beforeElapsedTime: number, restoredElapsedTime: number): boolean =>
+  restoredElapsedTime >= beforeElapsedTime - REWIND_TIME_EPSILON;
+
+const isRewindDebugEnabled = (): boolean => {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  return window.localStorage.getItem(REW_DEBUG_STORAGE_KEY) === "1";
+};
+
+const logRewindDiagnostics = (payload: Record<string, unknown>): void => {
+  if (!isRewindDebugEnabled()) {
+    return;
+  }
+  console.info("[rew.debug]", payload);
+};
+
+const logRewindWarning = (payload: Record<string, unknown>): void => {
+  console.warn("[rew.warn]", payload);
+};
 
 export type NewInitialStateTransition = {
   nextWorld: WorldState;
@@ -39,7 +57,6 @@ export const buildNewInitialStateTransition = (
 
 export type NewInitialStateTransitionDeps = {
   worldRef: RefObject<WorldState>;
-  trailsRef: RefObject<TrailMap>;
   accumulatorRef: RefObject<number>;
   lastTimeRef: RefObject<number | null>;
   simStepCounterRef: RefObject<number>;
@@ -60,7 +77,6 @@ export const applyNewInitialStateTransition = (
   deps.worldRef.current = transition.nextWorld;
   deps.setWorld(transition.nextWorld);
   deps.setBaselineDiagnostics(transition.baselineDiagnostics);
-  deps.trailsRef.current = {};
   deps.accumulatorRef.current = 0;
   deps.lastTimeRef.current = null;
   deps.simStepCounterRef.current = 0;
@@ -148,9 +164,7 @@ export const buildSingleStepTransition = (
 export type SingleStepTransitionDeps = {
   worldRef: RefObject<WorldState>;
   paramsRef: RefObject<SimParams>;
-  trailsRef: RefObject<TrailMap>;
   simStepCounterRef: RefObject<number>;
-  maxTrailPointsPerBody: number;
   setWorld: Dispatch<SetStateAction<WorldState>>;
 };
 
@@ -166,19 +180,9 @@ export const runSingleStepTransition = (
   deps.worldRef.current = nextWorld;
   ++deps.simStepCounterRef.current;
   deps.setWorld(nextWorld);
-  const sampledTrails = appendTrailPointsWithLimit(
-    deps.trailsRef.current,
-    nextWorld.bodies,
-    deps.maxTrailPointsPerBody,
-  );
-  deps.trailsRef.current = fadeAndPruneTrails(
-    sampledTrails,
-    deps.paramsRef.current.trailFade,
-    deps.maxTrailPointsPerBody,
-  );
 };
 
-export type SingleStepWithHistoryTransitionDeps = Omit<SingleStepTransitionDeps, "maxTrailPointsPerBody"> & {
+export type SingleStepWithHistoryTransitionDeps = SingleStepTransitionDeps & {
   accumulatorRef: RefObject<number>;
   simStepCounterRef: RefObject<number>;
   forceFastZoomInFramesRef: RefObject<number>;
@@ -248,10 +252,7 @@ export const runFrameAdvanceWithHistoryTransition = (
       break;
     }
     runSingleStepTransition(
-      {
-        ...deps,
-        maxTrailPointsPerBody: deps.historyRef.current.maxSteps,
-      },
+      deps,
       applyDissolutionProgress,
     );
     advancedSimSec += stepSimSec;
@@ -294,13 +295,7 @@ export const runMicroStepWithHistoryTransition = (
     deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
   }
 
-  runSingleStepTransition(
-    {
-      ...deps,
-      maxTrailPointsPerBody: deps.historyRef.current.maxSteps,
-    },
-    applyDissolutionProgress,
-  );
+  runSingleStepTransition(deps, applyDissolutionProgress);
   deps.microStepAccumulatorSimSecRef.current = normalizeMicroStepAccumulator(
     normalizedAccumulator + stepSimSec,
     frameQuantumSimSec,
@@ -309,11 +304,9 @@ export const runMicroStepWithHistoryTransition = (
 
 export type FrameRewindTransitionDeps = {
   worldRef: RefObject<WorldState>;
-  paramsRef: RefObject<SimParams>;
   accumulatorRef: RefObject<number>;
   simStepCounterRef: RefObject<number>;
   forceFastZoomInFramesRef: RefObject<number>;
-  trailsRef: RefObject<TrailMap>;
   lastTimeRef: RefObject<number | null>;
   hoverLastUpdateTimeRef: RefObject<number>;
   historyRef: RefObject<SimulationHistory>;
@@ -323,26 +316,83 @@ export type FrameRewindTransitionDeps = {
 };
 
 export const runFrameRewindTransition = (deps: FrameRewindTransitionDeps): boolean => {
-  const snapshot = popSnapshot(deps.historyRef);
+  const beforeWorld = deps.worldRef.current;
+  const beforeStep = deps.simStepCounterRef.current;
+  const beforeElapsedTime = beforeWorld.elapsedTime;
+  const beforeHistoryDepth = getHistorySnapshotCount(deps.historyRef.current);
+  const currentSimStepCounter = deps.simStepCounterRef.current;
+  let snapshot = popSnapshot(deps.historyRef);
   if (!snapshot) {
+    logRewindDiagnostics({
+      event: "rewind.no_snapshot",
+      beforeStep,
+      beforeElapsedTime: beforeWorld.elapsedTime,
+      beforeHistoryDepth,
+      afterHistoryDepth: beforeHistoryDepth,
+    });
     return false;
   }
+
+  let poppedCount = 1;
+  let skippedBySameStep = 0;
+  let skippedByElapsedTime = 0;
+  let restored = restoreSnapshot({ snapshot });
+  while (
+    restored.simStepCounter === currentSimStepCounter ||
+    didNotRewindElapsedTime(beforeElapsedTime, restored.world.elapsedTime)
+  ) {
+    if (restored.simStepCounter === currentSimStepCounter) {
+      ++skippedBySameStep;
+    }
+    if (didNotRewindElapsedTime(beforeElapsedTime, restored.world.elapsedTime)) {
+      ++skippedByElapsedTime;
+    }
+    const olderSnapshot = popSnapshot(deps.historyRef);
+    if (!olderSnapshot) {
+      break;
+    }
+    ++poppedCount;
+    snapshot = olderSnapshot;
+    restored = restoreSnapshot({ snapshot });
+  }
+  const afterHistoryDepth = getHistorySnapshotCount(deps.historyRef.current);
   deps.onHistoryChanged?.(getHistorySnapshotCount(deps.historyRef.current));
 
-  const restored = restoreSnapshot({ snapshot });
   deps.worldRef.current = restored.world;
   deps.accumulatorRef.current = restored.accumulator;
   deps.simStepCounterRef.current = restored.simStepCounter;
   deps.forceFastZoomInFramesRef.current = restored.forceFastZoomInFrames;
   deps.microStepAccumulatorSimSecRef.current = restored.microStepAccumulatorSimSec;
-  deps.trailsRef.current = deriveTrailsFromHistory(
-    deps.historyRef.current,
-    restored.world,
-    deps.paramsRef.current.trailFade,
-    deps.historyRef.current.maxSteps,
-  );
   deps.lastTimeRef.current = null;
   deps.hoverLastUpdateTimeRef.current = 0;
   deps.setWorld(restored.world);
+  if (poppedCount > 1) {
+    logRewindWarning({
+      event: "rewind.skipped_snapshots",
+      beforeStep,
+      beforeElapsedTime,
+      afterStep: restored.simStepCounter,
+      afterElapsedTime: restored.world.elapsedTime,
+      skippedCount: poppedCount - 1,
+      skippedBySameStep,
+      skippedByElapsedTime,
+      beforeHistoryDepth,
+      afterHistoryDepth,
+    });
+  }
+  logRewindDiagnostics({
+    event: "rewind.applied",
+    beforeStep,
+    afterStep: restored.simStepCounter,
+    beforeElapsedTime,
+    afterElapsedTime: restored.world.elapsedTime,
+    poppedCount,
+    beforeHistoryDepth,
+    afterHistoryDepth,
+    sameStep: beforeStep === restored.simStepCounter,
+    sameElapsedTime: beforeElapsedTime === restored.world.elapsedTime,
+    beforeRunning: beforeWorld.isRunning,
+    afterRunning: restored.world.isRunning,
+  });
   return true;
 };

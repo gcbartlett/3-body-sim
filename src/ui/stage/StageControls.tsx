@@ -393,7 +393,7 @@ const StageControlButtons = memo(function StageControlButtonsComponent({
       <button
         onClick={onReset}
         onPointerUp={blurStageControlButtonOnPointerUp}
-        title="Reset to current initial conditions and clear trails."
+        title="Reset to current initial conditions and clear rewind history."
       >
         <span className="stage-control-icon">
           <ResetIcon />

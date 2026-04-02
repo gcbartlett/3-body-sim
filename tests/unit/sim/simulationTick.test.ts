@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BodyState, SimParams, WorldState } from "~/src/sim/types";
-// noinspection ES6PreferShortImport
-import type { TrailMap } from "~/src/render/canvasRenderer";
 
 vi.mock("~/src/sim/integrators", () => ({
   velocityVerletStep: vi.fn(),
@@ -101,8 +99,6 @@ describe("advanceRunningWorldStep", () => {
 
   it("returns unchanged values when world is not running", () => {
     const currentWorld = makeWorld({ isRunning: false });
-    const trails: TrailMap = { a: [{ x: 0, y: 0, life: 1 }] };
-    const appendTrailPoints = vi.fn((nextTrails: TrailMap) => nextTrails);
     const applyDissolutionProgress = vi.fn((world: WorldState) => world);
 
     const result = advanceRunningWorldStep({
@@ -110,20 +106,16 @@ describe("advanceRunningWorldStep", () => {
       currentParams: makeParams(),
       dtReal: 0.5,
       accumulator: 0.25,
-      trails,
       simStepCounter: 7,
-      appendTrailPoints,
       applyDissolutionProgress,
     });
 
     expect(result.nextWorld).toBe(currentWorld);
     expect(result.nextAccumulator).toBe(0.25);
-    expect(result.nextTrails).toBe(trails);
     expect(result.nextSimStepCounter).toBe(7);
     expect(result.worldChanged).toBe(false);
     expect(velocityVerletStep).not.toHaveBeenCalled();
     expect(evaluateEjection).not.toHaveBeenCalled();
-    expect(appendTrailPoints).not.toHaveBeenCalled();
     expect(applyDissolutionProgress).not.toHaveBeenCalled();
   });
 
@@ -135,7 +127,6 @@ describe("advanceRunningWorldStep", () => {
     vi.mocked(velocityVerletStep).mockReturnValue(steppedBodies);
 
     const currentWorld = makeWorld({ elapsedTime: 3 });
-    const appendTrailPoints = vi.fn((nextTrails: TrailMap) => nextTrails);
     const applyDissolutionProgress = vi.fn((world: WorldState) => world);
 
     const result = advanceRunningWorldStep({
@@ -143,9 +134,7 @@ describe("advanceRunningWorldStep", () => {
       currentParams: makeParams({ dt: 1, speed: 1 }),
       dtReal: 0.7,
       accumulator: 0.4,
-      trails: {},
       simStepCounter: 0,
-      appendTrailPoints,
       applyDissolutionProgress,
     });
 
@@ -170,7 +159,6 @@ describe("advanceRunningWorldStep", () => {
     });
 
     const currentWorld = makeWorld();
-    const appendTrailPoints = vi.fn((nextTrails: TrailMap) => nextTrails);
     const applyDissolutionProgress = vi.fn((world: WorldState) => world);
 
     const result = advanceRunningWorldStep({
@@ -178,9 +166,7 @@ describe("advanceRunningWorldStep", () => {
       currentParams: makeParams({ dt: 1, speed: 1 }),
       dtReal: 3,
       accumulator: 0,
-      trails: {},
       simStepCounter: 0,
-      appendTrailPoints,
       applyDissolutionProgress,
     });
 
@@ -196,7 +182,6 @@ describe("advanceRunningWorldStep", () => {
 
   it("caps large backlog to maxBacklog", () => {
     const currentWorld = makeWorld();
-    const appendTrailPoints = vi.fn((nextTrails: TrailMap) => nextTrails);
     const applyDissolutionProgress = vi.fn((world: WorldState) => world);
 
     const result = advanceRunningWorldStep({
@@ -204,9 +189,7 @@ describe("advanceRunningWorldStep", () => {
       currentParams: makeParams({ dt: 1, speed: 1 }),
       dtReal: 0,
       accumulator: 1000,
-      trails: {},
       simStepCounter: 0,
-      appendTrailPoints,
       applyDissolutionProgress,
     });
 
@@ -214,7 +197,7 @@ describe("advanceRunningWorldStep", () => {
     expect(velocityVerletStep).toHaveBeenCalledTimes(32);
   });
 
-  it("samples trails only when simStepCounter is divisible by trailSampleEvery", () => {
+  it("does not modify trail data during step advancement", () => {
     let step = 0;
     vi.mocked(velocityVerletStep).mockImplementation((bodies) => {
       ++step;
@@ -227,22 +210,17 @@ describe("advanceRunningWorldStep", () => {
       }));
     });
 
-    const appendTrailPoints = vi.fn((nextTrails: TrailMap) => nextTrails);
     const applyDissolutionProgress = vi.fn((world: WorldState) => world);
-
     const result = advanceRunningWorldStep({
       currentWorld: makeWorld(),
       currentParams: makeParams({ dt: 1, speed: 3 }),
       dtReal: 3.9,
       accumulator: 0,
-      trails: {},
       simStepCounter: 1,
-      appendTrailPoints,
       applyDissolutionProgress,
     });
 
     expect(result.nextSimStepCounter).toBe(6);
     expect(velocityVerletStep).toHaveBeenCalledTimes(5);
-    expect(appendTrailPoints).toHaveBeenCalledTimes(2);
   });
 });
