@@ -16,11 +16,14 @@ This document contains the detailed project structure map.
 - Frame rewind skips contiguous duplicate top snapshots that match the current simulation step or do not move simulated time backward, preventing visible no-op rewinds.
 - Snapshot history push emits a warning when the incoming snapshot duplicates the latest snapshot's step and/or elapsed time, aiding cadence/regression debugging.
 - Runtime stepping treats `worldRef` as the authoritative world state; throttled React world publishes are one-way and must not write stale published state back into runtime refs.
+- The RAF loop (`useSimulationLoop`) updates runtime refs first (`worldRef`, `simStepCounterRef`, accumulators) and publishes React `world` opportunistically; React `world` is a consumer view, not the runtime source of truth.
+- Avoid two-way sync of `worldRef` with React `world`: writing published React state back into runtime refs can regress sim-time/step invariants when publish cadence is throttled.
 - Camera behavior supports unlocked tracking, center-of-mass lock, and origin lock, with manual pan/zoom override.
 - Auto-camera reframing uses the same damping policy across lock modes and fast-reframe-triggering transitions (reset/load/lock/manual exit), while accounting for top overlay occlusion when framing bodies.
 - Stage viewport sizing reserves measured bottom diagnostics inset, while top overlay inset informs camera framing bias.
 - Diagnostics are optimized for two use cases: low overhead while running and frame-accurate inspection while paused.
 - Trail rendering is optimized for visual continuity/readability and runtime cost, with both live and rewind trail depth aligned to configured history depth and alpha derived from each point's simulated age (newest-to-oldest) rather than list index.
+- Trail rendering always uses `butt` line caps and `bevel` joins to avoid brightened overlap artifacts at segment joins while preserving age-based fading.
 
 ## Performance Monitoring
 

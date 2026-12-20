@@ -115,8 +115,8 @@ const drawTrailSamples = (
   }
 
   ctx.lineWidth = TRAIL_LINE_WIDTH_PX;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "bevel";
   for (let i = 1; i < samples.length; ++i) {
     const previous = samples[i - 1];
     const current = samples[i];

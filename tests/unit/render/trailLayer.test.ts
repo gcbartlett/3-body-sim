@@ -123,4 +123,19 @@ describe("drawTrailLayer", () => {
     expect(ctx.arc).toHaveBeenCalledTimes(1);
     expect(ctx.fill).toHaveBeenCalledTimes(1);
   });
+
+  it("does not draw extra historical frame-point dots for segments", () => {
+    const ctx = makeContext();
+    const trails: TrailMap = {
+      a: [
+        { x: 0, y: 0, life: 1, simTimeSec: 0 },
+        { x: 2, y: 0, life: 1, simTimeSec: 1 },
+      ],
+    };
+
+    drawTrailLayer(ctx, trails, makeBodies(), makeCamera(), viewport);
+
+    expect(ctx.arc).toHaveBeenCalledTimes(1);
+    expect(ctx.fill).toHaveBeenCalledTimes(1);
+  });
 });
